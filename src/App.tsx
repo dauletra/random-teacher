@@ -14,6 +14,8 @@ import { ArtifactsListPage } from './pages/admin/ArtifactsListPage';
 import { ArtifactEditPage } from './pages/admin/ArtifactEditPage';
 import { ModesPage } from './pages/admin/ModesPage';
 import { TopicsPage } from './pages/admin/TopicsPage';
+import { SectionsPage } from './pages/admin/SectionsPage';
+import { TagsPage } from './pages/admin/TagsPage';
 import { MyArtifactsPage } from './pages/MyArtifactsPage';
 import { MyArtifactEditPage } from './pages/MyArtifactEditPage';
 import { ArtifactDetailPage } from './pages/ArtifactDetailPage';
@@ -156,6 +158,22 @@ function App() {
             element={
               <AdminRoute>
                 <TopicsPage />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/sections"
+            element={
+              <AdminRoute>
+                <SectionsPage />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/tags"
+            element={
+              <AdminRoute>
+                <TagsPage />
               </AdminRoute>
             }
           />

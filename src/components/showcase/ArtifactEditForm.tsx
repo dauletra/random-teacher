@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useModes } from '../../hooks/useModes';
-import { useTopics } from '../../hooks/useTopics';
+import { useSections } from '../../hooks/useSections';
+import { useTags } from '../../hooks/useTags';
 import { GRADES } from '../../config/physicsConstants';
 import { artifactGroupService } from '../../services/artifactGroupService';
 import { artifactService } from '../../services/artifactService';
@@ -39,8 +39,8 @@ export const ArtifactEditForm = ({
   authorPhotoURL,
 }: ArtifactEditFormProps) => {
   const navigate = useNavigate();
-  const { modes, loading: modesLoading } = useModes();
-  const { topics, loading: topicsLoading } = useTopics();
+  const { sections, loading: sectionsLoading } = useSections();
+  const { tags, loading: tagsLoading } = useTags();
   const isNew = !initialGroupId || initialGroupId === 'new';
 
   const [loading, setLoading] = useState(!isNew);
@@ -54,8 +54,9 @@ export const ArtifactEditForm = ({
     isPublic: true,
     isFeatured: false,
     grade: [] as number[],
-    modeId: '',
-    topicId: '',
+    quarter: '' as '' | number,
+    sectionId: '',
+    tagIds: [] as string[],
   });
   const [variants, setVariants] = useState<VariantFormData[]>([
     { variantLabel: '', artifactUrl: '', description: '', order: 0 },
@@ -89,8 +90,9 @@ export const ArtifactEditForm = ({
           isPublic: group.isPublic,
           isFeatured: group.isFeatured ?? false,
           grade: group.grade || [],
-          modeId: group.modeId || '',
-          topicId: group.topicId || '',
+          quarter: (group.quarter as '' | number) || '',
+          sectionId: group.sectionId || '',
+          tagIds: group.tagIds || [],
         });
 
         const artifacts = await artifactService.getByGroupId(groupId);
@@ -150,10 +152,11 @@ export const ArtifactEditForm = ({
         description: formData.description.trim(),
         thumbnail: formData.thumbnail.trim() || undefined,
         order: mode === 'admin' ? formData.order : 0,
-        isPublic: mode === 'admin' ? formData.isPublic : true,
+        isPublic: mode === 'admin' ? formData.isPublic : false,
         grade: formData.grade.length > 0 ? formData.grade : undefined,
-        modeId: formData.modeId || undefined,
-        topicId: formData.topicId || undefined,
+        quarter: formData.quarter !== '' ? formData.quarter : undefined,
+        sectionId: formData.sectionId || undefined,
+        tagIds: formData.tagIds.length > 0 ? formData.tagIds : undefined,
       };
 
       if (isNew) {
@@ -240,7 +243,14 @@ export const ArtifactEditForm = ({
     );
   };
 
-  if (loading || modesLoading || topicsLoading) {
+  const availableSections = useMemo(() => {
+    const grade = formData.grade[0];
+    const quarter = formData.quarter;
+    if (!grade || !quarter) return [];
+    return sections.filter(s => s.grade === grade && s.quarter === quarter);
+  }, [sections, formData.grade, formData.quarter]);
+
+  if (loading || sectionsLoading || tagsLoading) {
     return (
       <div className="flex items-center justify-center py-12">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
@@ -285,64 +295,101 @@ export const ArtifactEditForm = ({
           />
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">Сынып</label>
-          <div className="flex flex-wrap gap-2">
-            {GRADES.map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => {
-                  setFormData((prev) => ({
-                    ...prev,
-                    grade: prev.grade.includes(g)
-                      ? prev.grade.filter((v) => v !== g)
-                      : [...prev.grade, g].sort(),
-                  }));
-                }}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                  formData.grade.includes(g)
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                {g}-сынып
-              </button>
-            ))}
+        {mode === 'admin' && (
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Сынып</label>
+            <div className="flex flex-wrap gap-2">
+              {GRADES.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => {
+                    setFormData((prev) => ({
+                      ...prev,
+                      grade: prev.grade.includes(g)
+                        ? prev.grade.filter((v) => v !== g)
+                        : [...prev.grade, g].sort(),
+                    }));
+                  }}
+                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    formData.grade.includes(g)
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  {g}-сынып
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Режим</label>
-          <select
-            value={formData.modeId}
-            onChange={(e) => setFormData((prev) => ({ ...prev, modeId: e.target.value }))}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-          >
-            <option value="">Таңдаңыз</option>
-            {modes.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.icon} {m.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        {mode === 'admin' && (
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Тоқсан</label>
+              <select
+                value={formData.quarter}
+                onChange={(e) => {
+                  const val = e.target.value === '' ? '' : parseInt(e.target.value);
+                  setFormData((prev) => ({ ...prev, quarter: val, sectionId: '' }));
+                }}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+              >
+                <option value="">—</option>
+                {[1, 2, 3, 4].map(q => (
+                  <option key={q} value={q}>{q} тоқсан</option>
+                ))}
+              </select>
+            </div>
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Тақырып</label>
-          <select
-            value={formData.topicId}
-            onChange={(e) => setFormData((prev) => ({ ...prev, topicId: e.target.value }))}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-          >
-            <option value="">Таңдаңыз</option>
-            {topics.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Бөлім</label>
+              <select
+                value={formData.sectionId}
+                onChange={(e) => setFormData((prev) => ({ ...prev, sectionId: e.target.value }))}
+                disabled={availableSections.length === 0}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+              >
+                <option value="">
+                  {availableSections.length === 0 ? 'Сынып және тоқсан таңдаңыз' : '—'}
+                </option>
+                {availableSections.map(s => (
+                  <option key={s.id} value={s.id}>{s.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        {tags.length > 0 && (
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Тегтер</label>
+            <div className="flex flex-wrap gap-2">
+              {tags.map(tag => (
+                <button
+                  key={tag.id}
+                  type="button"
+                  onClick={() => {
+                    setFormData(prev => ({
+                      ...prev,
+                      tagIds: prev.tagIds.includes(tag.id)
+                        ? prev.tagIds.filter(id => id !== tag.id)
+                        : [...prev.tagIds, tag.id],
+                    }));
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
+                    formData.tagIds.includes(tag.id)
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  {tag.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-2">

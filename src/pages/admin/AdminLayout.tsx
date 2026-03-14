@@ -12,6 +12,8 @@ export const AdminLayout = ({ children }: AdminLayoutProps) => {
     { path: '/admin', label: 'Артефакттар', exact: true },
     { path: '/admin/modes', label: 'Режимдер' },
     { path: '/admin/topics', label: 'Тақырыптар' },
+    { path: '/admin/sections', label: 'Бөлімдер' },
+    { path: '/admin/tags', label: 'Тегтер' },
   ];
 
   const isActive = (path: string, exact?: boolean) => {

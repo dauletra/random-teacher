@@ -3,27 +3,35 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useArtifactGroups } from '../hooks/useArtifactGroups';
 import { useArtifacts } from '../hooks/useArtifacts';
-import { useModes } from '../hooks/useModes';
-import { useTopics } from '../hooks/useTopics';
+import { useSections } from '../hooks/useSections';
+import { useTags } from '../hooks/useTags';
 import { ArtifactCard } from '../components/showcase/ArtifactCard';
-import { GradeFilter } from '../components/showcase/GradeFilter';
-import { ModeFilter } from '../components/showcase/ModeFilter';
-import { TopicFilterNew } from '../components/showcase/TopicFilterNew';
+import { HierarchicalFilter } from '../components/showcase/HierarchicalFilter';
 import { NEW_ARTIFACT_THRESHOLD_MS } from '../config/physicsConstants';
-import { Search } from 'lucide-react';
 import type { Artifact, ArtifactGroup } from '../types/artifact.types';
 
 export const ShowcasePage = () => {
   const { user } = useAuth();
   const { groups, loading: groupsLoading } = useArtifactGroups({ publicOnly: true });
   const { artifacts, loading: artifactsLoading } = useArtifacts();
-  const { modes, loading: modesLoading } = useModes();
-  const { topics, loading: topicsLoading } = useTopics();
+  const { sections, loading: sectionsLoading } = useSections();
+  const { tags, loading: tagsLoading } = useTags();
 
   const [selectedGrade, setSelectedGrade] = useState<number | null>(null);
-  const [selectedModeId, setSelectedModeId] = useState<string | null>(null);
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedQuarter, setSelectedQuarter] = useState<number | null>(null);
+  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+
+  const handleGradeChange = (v: number | null) => {
+    setSelectedGrade(v);
+    setSelectedQuarter(null);
+    setSelectedSectionId(null);
+  };
+
+  const handleQuarterChange = (v: number | null) => {
+    setSelectedQuarter(v);
+    setSelectedSectionId(null);
+  };
 
   // Join groups with their artifacts
   const artifactsByGroup = useMemo(() => {
@@ -46,36 +54,16 @@ export const ShowcasePage = () => {
     [groups, artifactsByGroup]
   );
 
-  // Grade-filtered groups (applies to everything)
-  const gradeFiltered = useMemo(() => {
-    if (!selectedGrade) return groupsWithArtifacts;
-    return groupsWithArtifacts.filter(
-      (g) => g.grade && g.grade.includes(selectedGrade)
-    );
-  }, [groupsWithArtifacts, selectedGrade]);
-
-  // Mode map for quick lookup
-  const modeMap = useMemo(() => {
-    const map = new Map<string, (typeof modes)[0]>();
-    for (const m of modes) map.set(m.id, m);
-    return map;
-  }, [modes]);
-
-  // Catalog filtering (grade + mode + topic + search)
-  const catalogGroups = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return gradeFiltered.filter((group) => {
-      if (selectedModeId && group.modeId !== selectedModeId) return false;
-      if (selectedTopicId && group.topicId !== selectedTopicId) return false;
-      if (q) {
-        const matches =
-          group.title.toLowerCase().includes(q) ||
-          group.description.toLowerCase().includes(q);
-        if (!matches) return false;
-      }
+  // All filtering
+  const filtered = useMemo(() => {
+    return groupsWithArtifacts.filter((group) => {
+      if (selectedGrade && !(group.grade && group.grade.includes(selectedGrade))) return false;
+      if (selectedQuarter && group.quarter !== selectedQuarter) return false;
+      if (selectedSectionId && group.sectionId !== selectedSectionId) return false;
+      if (selectedTagIds.length > 0 && !selectedTagIds.some(id => group.tagIds?.includes(id))) return false;
       return true;
     });
-  }, [gradeFiltered, selectedModeId, selectedTopicId, searchQuery]);
+  }, [groupsWithArtifacts, selectedGrade, selectedQuarter, selectedSectionId, selectedTagIds]);
 
   // NEW badge helper
   const isNew = (group: ArtifactGroup) => {
@@ -83,7 +71,8 @@ export const ShowcasePage = () => {
     return Date.now() - group.createdAt.toMillis() < NEW_ARTIFACT_THRESHOLD_MS;
   };
 
-  const loading = groupsLoading || artifactsLoading || modesLoading || topicsLoading;
+  const loading = groupsLoading || artifactsLoading || sectionsLoading || tagsLoading;
+  const hasActiveFilter = selectedGrade || selectedQuarter || selectedSectionId || selectedTagIds.length > 0;
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -126,15 +115,19 @@ export const ShowcasePage = () => {
         </div>
       ) : (
         <>
-          {/* Grade Filter (sticky) */}
-          <div className="sticky top-0 z-20 bg-gray-50/95 backdrop-blur-sm border-b border-gray-200/50 py-3">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-              <GradeFilter
-                selectedGrade={selectedGrade}
-                onChange={setSelectedGrade}
-              />
-            </div>
-          </div>
+          {/* Hierarchical filter (sticky) */}
+          <HierarchicalFilter
+            sections={sections}
+            tags={tags}
+            selectedGrade={selectedGrade}
+            selectedQuarter={selectedQuarter}
+            selectedSectionId={selectedSectionId}
+            selectedTagIds={selectedTagIds}
+            onGradeChange={handleGradeChange}
+            onQuarterChange={handleQuarterChange}
+            onSectionChange={setSelectedSectionId}
+            onTagIdsChange={setSelectedTagIds}
+          />
 
           <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8">
             <div className="mb-4">
@@ -146,16 +139,26 @@ export const ShowcasePage = () => {
               </p>
             </div>
 
-            {gradeFiltered.length === 0 ? (
+            {/* Results count (only with active filters) */}
+            {hasActiveFilter && (
+              <p className="text-sm text-gray-500 mb-4">
+                Табылды: {filtered.length} артефакт
+              </p>
+            )}
+
+            {filtered.length === 0 ? (
               <div className="text-center py-12 bg-white rounded-lg border border-gray-200">
                 <p className="text-gray-500 mb-2">
                   {groupsWithArtifacts.length === 0
                     ? 'Әзірге артефакттар жоқ'
-                    : 'Таңдалған сынып бойынша артефакттар жоқ'}
+                    : 'Сүзгіден өткен артефакттар жоқ'}
                 </p>
-                {selectedGrade && (
+                {hasActiveFilter && (
                   <button
-                    onClick={() => setSelectedGrade(null)}
+                    onClick={() => {
+                      handleGradeChange(null);
+                      setSelectedTagIds([]);
+                    }}
                     className="text-indigo-600 hover:text-indigo-700"
                   >
                     Сүзгіні жою
@@ -163,72 +166,16 @@ export const ShowcasePage = () => {
                 )}
               </div>
             ) : (
-              <>
-                {/* Filters */}
-                <div className="space-y-4 mb-6">
-                  <div className="relative max-w-md">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Артефакт іздеу..."
-                      className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 focus:outline-none text-sm text-gray-900 placeholder-gray-400"
-                    />
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row gap-3">
-                    <ModeFilter
-                      modes={modes}
-                      selectedModeId={selectedModeId}
-                      onChange={setSelectedModeId}
-                    />
-                  </div>
-
-                  <TopicFilterNew
-                    topics={topics}
-                    selectedTopicId={selectedTopicId}
-                    onChange={setSelectedTopicId}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 md:gap-6">
+                {filtered.map((group) => (
+                  <ArtifactCard
+                    key={group.id}
+                    group={group}
+                    artifacts={artifactsByGroup.get(group.id) || []}
+                    showNewBadge={isNew(group)}
                   />
-                </div>
-
-                {/* Results count (only with active filters) */}
-                {(selectedModeId || selectedTopicId || searchQuery.trim()) && (
-                  <p className="text-sm text-gray-500 mb-4">
-                    Табылды: {catalogGroups.length} артефакт
-                  </p>
-                )}
-
-                {catalogGroups.length === 0 ? (
-                  <div className="text-center py-8 bg-white rounded-lg border border-gray-200">
-                    <p className="text-gray-500 mb-2">
-                      Сүзгіден өткен артефакттар жоқ
-                    </p>
-                    <button
-                      onClick={() => {
-                        setSelectedModeId(null);
-                        setSelectedTopicId(null);
-                        setSearchQuery('');
-                      }}
-                      className="text-indigo-600 hover:text-indigo-700"
-                    >
-                      Сүзгіні жою
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 md:gap-6">
-                    {catalogGroups.map((group) => (
-                      <ArtifactCard
-                        key={group.id}
-                        group={group}
-                        artifacts={artifactsByGroup.get(group.id) || []}
-                        mode={group.modeId ? modeMap.get(group.modeId) : undefined}
-                        showNewBadge={isNew(group)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </>
+                ))}
+              </div>
             )}
           </main>
 

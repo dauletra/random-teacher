@@ -11,5 +11,8 @@ export function normalizeArtifactGroup(raw: Record<string, any>): ArtifactGroup 
     grade: raw.grade ?? [],
     modeId: raw.modeId ?? undefined,
     topicId: raw.topicId ?? undefined,
+    quarter: raw.quarter ?? undefined,
+    sectionId: raw.sectionId ?? undefined,
+    tagIds: raw.tagIds ?? [],
   } as ArtifactGroup;
 }

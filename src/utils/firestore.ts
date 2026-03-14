@@ -35,6 +35,7 @@ export const COLLECTIONS = {
   TAGS: 'tags',
   MODES: 'modes',
   TOPICS: 'topics',
+  SECTIONS: 'sections',
 } as const;
 
 // Get collection reference
