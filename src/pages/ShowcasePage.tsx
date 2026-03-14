@@ -99,12 +99,21 @@ export const ShowcasePage = () => {
                 Физика
               </span>
             </Link>
-            <Link
-              to={user ? '/dashboard' : '/login'}
-              className="text-xs text-gray-400 hover:text-gray-600 transition-colors"
-            >
-              Мұғалімдер үшін
-            </Link>
+            {user ? (
+              <Link
+                to="/dashboard"
+                className="text-xs text-gray-400 hover:text-gray-600 transition-colors"
+              >
+                Басқару панелі
+              </Link>
+            ) : (
+              <Link
+                to="/login"
+                className="text-xs text-gray-400 hover:text-gray-600 transition-colors"
+              >
+                Кіру
+              </Link>
+            )}
           </div>
         </div>
       </header>
@@ -134,9 +143,6 @@ export const ShowcasePage = () => {
               <h1 className="text-xl md:text-2xl font-bold text-gray-900">
                 Интерактивті физика артефакттары
               </h1>
-              <p className="text-sm text-gray-500 mt-1">
-                Сыныбыңды таңда, артефактты аш
-              </p>
             </div>
 
             {/* Results count (only with active filters) */}
@@ -179,15 +185,6 @@ export const ShowcasePage = () => {
             )}
           </main>
 
-          {/* Footer */}
-          <footer className="mt-8 py-8 border-t border-gray-200 text-center">
-            <Link
-              to={user ? '/dashboard' : '/login'}
-              className="text-sm text-gray-400 hover:text-gray-600 transition-colors"
-            >
-              Мұғалімдер үшін →
-            </Link>
-          </footer>
         </>
       )}
     </div>
