@@ -53,6 +53,7 @@ export const ArtifactEditForm = ({
     order: 0,
     isPublic: true,
     isFeatured: false,
+    usesAI: false,
     grade: [] as number[],
     quarter: '' as '' | number,
     sectionId: '',
@@ -89,6 +90,7 @@ export const ArtifactEditForm = ({
           order: group.order,
           isPublic: group.isPublic,
           isFeatured: group.isFeatured ?? false,
+          usesAI: group.usesAI ?? false,
           grade: group.grade || [],
           quarter: (group.quarter as '' | number) || '',
           sectionId: group.sectionId || '',
@@ -157,6 +159,7 @@ export const ArtifactEditForm = ({
         quarter: formData.quarter !== '' ? formData.quarter : undefined,
         sectionId: formData.sectionId || undefined,
         tagIds: formData.tagIds.length > 0 ? formData.tagIds : undefined,
+        usesAI: formData.usesAI,
       };
 
       if (isNew) {
@@ -457,6 +460,17 @@ export const ArtifactEditForm = ({
                   className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
                 />
                 <span className="text-sm text-gray-700">Ұсынылған (Featured)</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.usesAI}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, usesAI: e.target.checked }))
+                  }
+                  className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
+                />
+                <span className="text-sm text-gray-700">AI қолданады</span>
               </label>
             </div>
           </div>

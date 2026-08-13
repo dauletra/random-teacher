@@ -14,5 +14,6 @@ export function normalizeArtifactGroup(raw: Record<string, any>): ArtifactGroup 
     quarter: raw.quarter ?? undefined,
     sectionId: raw.sectionId ?? undefined,
     tagIds: raw.tagIds ?? [],
+    usesAI: raw.usesAI ?? false,
   } as ArtifactGroup;
 }

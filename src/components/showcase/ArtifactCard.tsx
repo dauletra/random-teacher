@@ -69,6 +69,13 @@ export const ArtifactCard = ({ group, artifacts, mode, showNewBadge }: ArtifactC
             </span>
           )}
 
+          {/* AI badge */}
+          {group.usesAI && (
+            <span className="absolute top-2 right-2 bg-violet-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow leading-tight">
+              AI powered
+            </span>
+          )}
+
           {/* Copy link button */}
           <button
             onClick={copyLink}
@@ -95,7 +102,7 @@ export const ArtifactCard = ({ group, artifacts, mode, showNewBadge }: ArtifactC
       {hasMultipleVariants && (
         <div className="px-4 pb-2">
           <div className="flex items-center gap-1 flex-wrap mb-2">
-            <span className="text-xs text-gray-400">Нұсқалар:</span>
+            <span className="text-xs text-gray-400"></span>
             {artifacts.map((artifact, index) => (
               <span key={artifact.id} className="inline-flex items-center">
                 {index > 0 && <span className="text-gray-300 mx-1">·</span>}

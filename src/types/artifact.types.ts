@@ -20,6 +20,7 @@ export interface ArtifactGroup {
   quarter?: number;    // 1 | 2 | 3 | 4
   sectionId?: string;  // ref → sections collection
   tagIds?: string[];   // ref[] → tags collection
+  usesAI?: boolean;    // artifact makes requests to Claude AI
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
