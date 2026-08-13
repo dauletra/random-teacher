@@ -1,14 +1,15 @@
 # Random Teacher App
 
 ## Описание проекта
-Веб-приложение рандомайзер учеников для учителей, построенное на React + TypeScript + Vite.
+Веб-приложение для учителей: электронный журнал (классы, уроки, посещаемость, оценки) и набор инструментов урока (рандомайзер, рассадка, деление на группы). Построено на React + TypeScript + Vite.
+
+> Витрина интерактивных артефактов вынесена в **отдельный проект** и в этом репозитории не поддерживается. Не добавляй сюда артефакты, Cloudinary и связанные с ними коллекции.
 
 ## Технологический стек
 - **Frontend**: React 19.2.0, TypeScript 5.9.3
 - **Routing**: React Router DOM 7.11.0
 - **Стилизация**: Tailwind CSS 4.1.18
 - **Backend**: Firebase 12.7.0 (Firestore + Auth)
-- **Image Storage**: Cloudinary (бесплатный план: 25 GB)
 - **Build Tool**: Vite 7.2.4
 - **UI**: React Hot Toast для уведомлений, Lucide React для иконок
 
@@ -45,17 +46,9 @@ npm run lint
 ```
 
 ## Конфигурация
-Проект использует Firebase для бэкенда и Cloudinary для хранения изображений. Настройки находятся в `.env` файле:
+Проект использует Firebase для бэкенда. Настройки находятся в `.env` файле (см. `.env.example`):
 
 - **Firebase**: см. Firebase Console
-- **Cloudinary**: см. `CLOUDINARY_SETUP.md` для настройки аккаунта
-
-### Загрузка изображений артефактов
-- Поддержка drag & drop, выбор файла, вставка из буфера (Ctrl+V)
-- Автоматический ресайз до 600x400px на клиенте (экономия bandwidth)
-- Cloudinary transformations для оптимизации отображения
-- Lazy loading изображений
-- См. `docs/IMAGE_UPLOAD_GUIDE.md` и `docs/THUMBNAIL_OPTIMIZATION.md`
 
 ## Основные возможности
 

@@ -61,20 +61,6 @@ Hosting URL: https://your-project-id.web.app
 
 ---
 
-## Шаг 5: Настройка домена для Claude артефактов
-
-1. Скопируй URL хостинга (например: `https://random-teacher-app.web.app`)
-2. Открой Claude артефакт → **Share** → **Publish**
-3. В поле **Allowed domains** добавь:
-   ```
-   random-teacher-app.web.app
-   ```
-   (без `https://`)
-
-4. Сохрани настройки артефакта
-
----
-
 ## Полезные команды
 
 ### Предпросмотр перед деплоем
@@ -163,6 +149,3 @@ firebase login --reauth
 ```json
 "rewrites": [{ "source": "**", "destination": "/index.html" }]
 ```
-
-### Артефакты не загружаются в iframe
-Убедись, что домен добавлен в **Allowed domains** в настройках публикации артефакта на Claude.

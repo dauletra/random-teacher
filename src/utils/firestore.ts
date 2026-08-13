@@ -29,13 +29,6 @@ export const COLLECTIONS = {
   GRADES: 'grades',
   CLASSROOMS: 'classrooms',
   SEATING_ARRANGEMENTS: 'seatingArrangements',
-  ARTIFACTS: 'artifacts',
-  ARTIFACT_GROUPS: 'artifactGroups',
-  SUBJECTS: 'subjects',
-  TAGS: 'tags',
-  MODES: 'modes',
-  TOPICS: 'topics',
-  SECTIONS: 'sections',
 } as const;
 
 // Get collection reference

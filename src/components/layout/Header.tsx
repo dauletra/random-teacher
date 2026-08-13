@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { SITE_NAME } from '../../config/constants';
-import { isAdmin } from '../../config/adminEmails';
 
 export type HeaderVariant = 'default' | 'back' | 'hidden-mobile';
 
@@ -125,29 +124,6 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
           <div className="hidden md:flex items-center space-x-4">
             {user && (
               <>
-                <Link
-                  to="/"
-                  className="px-3 py-2 text-sm text-gray-600 hover:text-gray-900 rounded-md hover:bg-gray-50 transition-colors"
-                >
-                  Витрина
-                </Link>
-
-                <Link
-                  to="/my-artifacts"
-                  className="px-3 py-2 text-sm text-gray-600 hover:text-gray-900 rounded-md hover:bg-gray-50 transition-colors"
-                >
-                  Артефакттарым
-                </Link>
-
-                {isAdmin(user.email) && (
-                  <Link
-                    to="/admin"
-                    className="px-3 py-2 text-sm text-gray-600 hover:text-gray-900 rounded-md hover:bg-gray-50 transition-colors"
-                  >
-                    Әкімші
-                  </Link>
-                )}
-
                 <div className="flex items-center space-x-3">
                   {user.photoURL ? (
                     <img
@@ -206,27 +182,6 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
                     >
                       Менің сыныптарым
                     </Link>
-                    <Link
-                      to="/"
-                      className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 active:bg-gray-100"
-                    >
-                      Витрина
-                    </Link>
-                    <Link
-                      to="/my-artifacts"
-                      className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 active:bg-gray-100"
-                    >
-                      Артефакттарым
-                    </Link>
-
-                    {isAdmin(user.email) && (
-                      <Link
-                        to="/admin"
-                        className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 active:bg-gray-100"
-                      >
-                        Әкімші
-                      </Link>
-                    )}
 
                     <div className="border-t border-gray-100">
                       <button
