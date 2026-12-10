@@ -196,6 +196,14 @@ export const kk = {
     legendAbsent: 'Жоқ',
     legendNoGrade: 'Баға жоқ',
     cell: (name: string, date: string) => `${name}, ${date}`,
+    average: 'Орташа балл',
+    averageShort: 'Орт.',
+    absences: 'Жоқ',
+    absencesTitle: 'Қатыспаған сабақ саны',
+    statsHint: 'Орташа балл мен қатыспау барлық сабақ бойынша есептеледі',
+    exportExcel: 'Excel-ге жүктеу',
+    print: 'Басып шығару',
+    printedOn: (date: string) => `Басылған күні: ${date}`,
   },
 
   randomizer: {

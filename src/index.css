@@ -20,3 +20,19 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Printing the journal: landscape, colours kept, nothing pinned */
+@media print {
+  @page {
+    size: landscape;
+    margin: 1cm;
+  }
+  body {
+    background: white;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .sticky {
+    position: static !important;
+  }
+}

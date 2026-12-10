@@ -11,7 +11,7 @@ export const OfflineBanner = () => {
   if (online) return null;
 
   return (
-    <div role="status" className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-sm text-amber-900 flex items-center gap-2">
+    <div role="status" className="print:hidden bg-amber-50 border-b border-amber-200 px-4 py-2 text-sm text-amber-900 flex items-center gap-2">
       <WifiOff className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
       <span>{t.offline.banner}</span>
     </div>

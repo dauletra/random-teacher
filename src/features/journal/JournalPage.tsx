@@ -111,9 +111,9 @@ export const JournalPage = () => {
   const absentCount = students.filter(s => !(attendance.get(s.id) ?? true)).length;
 
   return (
-    <div className="flex flex-col md:flex-row h-screen md:h-[calc(100vh-4rem)]">
+    <div className="flex flex-col md:flex-row h-screen md:h-[calc(100vh-4rem)] print:block print:h-auto">
       {/* Mobile header */}
-      <div className="md:hidden flex items-center gap-2 px-3 py-2 bg-white border-b border-gray-200">
+      <div className="md:hidden print:hidden flex items-center gap-2 px-3 py-2 bg-white border-b border-gray-200">
         <IconButton label={t.common.back} onClick={goBack} className="hover:bg-gray-100 -ml-2">
           <ChevronLeft className="w-5 h-5" aria-hidden="true" />
         </IconButton>
@@ -137,11 +137,11 @@ export const JournalPage = () => {
         onSettings={goToSettings}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden print:overflow-visible">
         <LessonToolbar />
 
-        <div className="flex-1 overflow-y-auto">
-          <div className="p-3 md:p-6">
+        <div className="flex-1 overflow-y-auto print:overflow-visible">
+          <div className="p-3 md:p-6 print:p-0">
             {currentLesson && (
               <LessonNavigator
                 date={currentLesson.date}
@@ -153,7 +153,7 @@ export const JournalPage = () => {
               />
             )}
 
-            <div className="border-b border-gray-200 mb-3 md:mb-6">
+            <div className="border-b border-gray-200 mb-3 md:mb-6 print:hidden">
               <Tabs
                 id="journal"
                 tabs={TABS}
@@ -198,14 +198,19 @@ export const JournalPage = () => {
               </>
             )}
             <TabPanel id="journal" tabKey="allGrades" active={activeTab === 'allGrades'}>
-              <GradesTab students={students} lessons={lessons} records={records} />
+              <GradesTab
+                students={students}
+                lessons={lessons}
+                records={records}
+                title={`${className} · ${journal.name}`}
+              />
             </TabPanel>
           </div>
         </div>
       </div>
 
       {/* Mobile bottom bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 shadow-lg z-30">
+      <div className="md:hidden print:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 shadow-lg z-30">
         <button
           type="button"
           onClick={() => setShowBottomSheet(true)}

@@ -4,10 +4,13 @@ import type { Student } from '@/types/student.types';
 import type { Lesson } from '@/types/lesson.types';
 import { ABSENT_MARK, sanitizeGradeInput } from '@/utils/gradeInput';
 import { commitGradeInput } from '@/utils/gradeEntry';
+import { EMPTY_RECORDS, type LessonRecords } from '@/utils/journalRecords';
+import { formatAverage, gradesCsv, safeFileName, studentStats } from '@/utils/journalStats';
+import { Download, Printer } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 import { t } from '@/i18n';
 
 const T = t.grades;
-import { EMPTY_RECORDS, type LessonRecords } from '@/utils/journalRecords';
 
 interface GradesTabProps {
   students: Student[];
@@ -15,6 +18,8 @@ interface GradesTabProps {
   lessons: Lesson[];
   /** Live attendance and grades by lessonId (from useJournalData). */
   records: Map<string, LessonRecords>;
+  /** «Class · journal»: file name of the export and heading of the printout */
+  title: string;
 }
 
 interface LessonData extends LessonRecords {
@@ -38,7 +43,7 @@ const LESSONS_PER_PAGE = 15;
  * All grades of the journal. Reads the same live records as the sidebar, so a
  * grade entered anywhere shows here at once, and edits here show in the sidebar.
  */
-export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records }) => {
+export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records, title }) => {
   const [editingCell, setEditingCell] = useState<EditingCell | null>(null);
   const [editValue, setEditValue] = useState<string>('');
   const [visibleCount, setVisibleCount] = useState(LESSONS_PER_PAGE);
@@ -50,8 +55,23 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
         .slice(0, visibleCount)
         .reverse()
         .map(lesson => ({ lesson, ...(records.get(lesson.id) ?? EMPTY_RECORDS) })),
-    [lessons, records, visibleCount]
+    [lessons, records, visibleCount],
   );
+
+  // Over every lesson of the journal, not only the shown ones
+  const stats = useMemo(() => studentStats(students, lessons, records), [students, lessons, records]);
+
+  const exportCsv = () => {
+    // Only lessons with records: today's empty lesson is not a column yet
+    const saved = lessons.filter(lesson => records.has(lesson.id));
+    const blob = new Blob([gradesCsv(students, saved, records)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${safeFileName(`${title} ${t.dates.short(new Date())}`)}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const hasMore = lessons.length > visibleCount;
   const handleLoadMore = () => setVisibleCount(count => count + LESSONS_PER_PAGE);
@@ -79,7 +99,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
         currentGroup = {
           month: formatMonthYear(date),
           year,
-          lessons: []
+          lessons: [],
         };
         groups.push(currentGroup);
       }
@@ -151,7 +171,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
       return {
         content: ABSENT_MARK,
         className: 'bg-red-50 border-red-300 text-red-600 font-medium',
-        editable: true
+        editable: true,
       };
     }
 
@@ -160,7 +180,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
       return {
         content: grade.grade.toString(),
         className: getGradeColor(grade.grade) + ' font-bold',
-        editable: true
+        editable: true,
       };
     }
 
@@ -168,7 +188,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
     return {
       content: '',
       className: 'bg-gray-50 text-gray-500',
-      editable: true
+      editable: true,
     };
   };
 
@@ -183,17 +203,31 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
   }
 
   return (
-    <div className="bg-white rounded-lg shadow">
-      <div className="p-3 md:p-4 border-b border-gray-200">
-        <h3 className="text-base md:text-lg font-semibold text-gray-900">{T.title}</h3>
-        <p className="text-xs md:text-sm text-gray-600 mt-1">
-          {T.shown(lessonsData.length, lessons.length)}
-        </p>
+    <div className="bg-white rounded-lg shadow print:shadow-none">
+      <div className="p-3 md:p-4 border-b border-gray-200 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          {/* The printout says whose journal it is and when it was printed */}
+          <p className="hidden print:block text-lg font-semibold text-gray-900">{title}</p>
+          <h3 className="text-base md:text-lg font-semibold text-gray-900">{T.title}</h3>
+          <p className="text-xs md:text-sm text-gray-600 mt-1">{T.shown(lessonsData.length, lessons.length)}</p>
+          <p className="text-xs text-gray-600 mt-1">{T.statsHint}</p>
+          <p className="hidden print:block text-xs text-gray-600 mt-1">{T.printedOn(t.dates.short(new Date()))}</p>
+        </div>
+        <div className="flex gap-2 print:hidden">
+          <Button variant="secondary" size="sm" onClick={exportCsv}>
+            <Download className="w-4 h-4" aria-hidden="true" />
+            {T.exportExcel}
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => window.print()}>
+            <Printer className="w-4 h-4" aria-hidden="true" />
+            {T.print}
+          </Button>
+        </div>
       </div>
 
       {/* Load More button (older lessons) */}
       {hasMore && (
-        <div className="px-3 md:px-4 py-2 border-b border-gray-200 bg-gray-50">
+        <div className="px-3 md:px-4 py-2 border-b border-gray-200 bg-gray-50 print:hidden">
           <button
             onClick={handleLoadMore}
             className="w-full min-h-11 px-4 py-2 text-sm font-medium text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-md transition-colors"
@@ -203,7 +237,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
         </div>
       )}
 
-      <div className="overflow-auto max-h-[calc(100vh-300px)]">
+      <div className="overflow-auto max-h-[calc(100vh-300px)] print:max-h-none print:overflow-visible">
         <table className="border-collapse table-fixed w-auto">
           <thead className="sticky top-0 bg-white z-20 shadow-sm">
             {/* Month row */}
@@ -223,6 +257,25 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
                   {group.month}
                 </th>
               ))}
+              {/* Stats stay in view on the right while the lessons scroll */}
+              <th
+                scope="col"
+                rowSpan={2}
+                className="sticky right-12 md:right-16 bg-white z-30 border-l-2 border-b border-gray-300 px-1 py-2 w-12 md:w-16 text-center text-[10px] md:text-xs font-semibold text-gray-900"
+              >
+                <abbr title={T.average} className="no-underline">
+                  {T.averageShort}
+                </abbr>
+              </th>
+              <th
+                scope="col"
+                rowSpan={2}
+                className="sticky right-0 bg-white z-30 border-l border-b border-gray-300 px-1 py-2 w-12 md:w-16 text-center text-[10px] md:text-xs font-semibold text-gray-900"
+              >
+                <abbr title={T.absencesTitle} className="no-underline">
+                  {T.absences}
+                </abbr>
+              </th>
             </tr>
 
             {/* Day row */}
@@ -241,16 +294,20 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
           </thead>
 
           <tbody>
-            {students.map((student) => (
+            {students.map(student => (
               <tr key={student.id} className="hover:bg-gray-50">
-                <th scope="row" className="sticky left-0 bg-white z-10 border-r-2 border-b border-gray-200 px-2 md:px-4 py-2 md:py-3 w-28 md:w-48 text-left font-normal">
+                <th
+                  scope="row"
+                  className="sticky left-0 bg-white z-10 border-r-2 border-b border-gray-200 px-2 md:px-4 py-2 md:py-3 w-28 md:w-48 text-left font-normal"
+                >
                   <div className="text-xs md:text-sm font-medium text-gray-900 whitespace-nowrap truncate">
                     {student.firstName} {student.lastName[0]}.
                   </div>
                 </th>
-                {lessonsData.map((lessonData) => {
+                {lessonsData.map(lessonData => {
                   const cell = getCellContent(student.id, lessonData);
-                  const isEditing = editingCell?.studentId === student.id && editingCell?.lessonId === lessonData.lesson.id;
+                  const isEditing =
+                    editingCell?.studentId === student.id && editingCell?.lessonId === lessonData.lesson.id;
 
                   return (
                     <td
@@ -262,12 +319,15 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
                           type="text"
                           inputMode="numeric"
                           value={editValue}
-                          onChange={(e) => handleEditChange(e.target.value)}
+                          onChange={e => handleEditChange(e.target.value)}
                           onBlur={() => handleSaveGrade(student.id, lessonData.lesson.id)}
-                          onKeyDown={(e) => handleKeyDown(e, student.id, lessonData.lesson.id)}
+                          onKeyDown={e => handleKeyDown(e, student.id, lessonData.lesson.id)}
                           autoFocus
                           placeholder="-"
-                          aria-label={T.cell(`${student.lastName} ${student.firstName}`, t.dates.short(lessonData.lesson.date.toDate()))}
+                          aria-label={T.cell(
+                            `${student.lastName} ${student.firstName}`,
+                            t.dates.short(lessonData.lesson.date.toDate()),
+                          )}
                           className="w-full px-0.5 md:px-1 py-0.5 md:py-1 text-xs md:text-sm text-center border border-indigo-500 rounded focus:outline-none focus:ring-2 focus:ring-indigo-500"
                         />
                       ) : (
@@ -284,6 +344,16 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
                     </td>
                   );
                 })}
+                <td className="sticky right-12 md:right-16 bg-white z-10 border-l-2 border-b border-gray-200 px-1 text-center text-xs md:text-sm font-semibold text-gray-900">
+                  {formatAverage(stats.get(student.id)?.average ?? null)}
+                </td>
+                <td
+                  className={`sticky right-0 bg-white z-10 border-l border-b border-gray-200 px-1 text-center text-xs md:text-sm ${
+                    stats.get(student.id)?.absences ? 'text-red-700 font-medium' : 'text-gray-600'
+                  }`}
+                >
+                  {stats.get(student.id)?.absences ?? 0}
+                </td>
               </tr>
             ))}
           </tbody>

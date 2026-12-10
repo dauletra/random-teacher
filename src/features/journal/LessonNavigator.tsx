@@ -50,7 +50,7 @@ export const LessonNavigator = ({ date, hasOlder, hasNewer, onOlder, onNewer, on
   }, [menuOpen]);
 
   return (
-    <div className="mb-3 md:mb-6 flex items-center justify-between bg-white rounded-lg shadow px-3 py-2 md:p-4">
+    <div className="mb-3 md:mb-6 flex items-center justify-between print:hidden bg-white rounded-lg shadow px-3 py-2 md:p-4">
       <IconButton label={T.prevLesson} onClick={onOlder} disabled={!hasOlder} className="hover:bg-gray-100">
         <ChevronLeft className="w-4 h-4 md:w-5 md:h-5" aria-hidden="true" />
       </IconButton>

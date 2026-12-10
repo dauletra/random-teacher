@@ -28,7 +28,7 @@ export const JournalSidebar = ({
   onBack,
   onSettings,
 }: JournalSidebarProps) => (
-  <aside className="hidden md:flex md:w-64 bg-white border-r border-gray-200 overflow-y-auto flex-col">
+  <aside className="hidden md:flex print:hidden md:w-64 bg-white border-r border-gray-200 overflow-y-auto flex-col">
     <div className="p-4 border-b flex gap-2 items-center border-gray-200">
       <IconButton label={t.common.back} onClick={onBack} className="hover:bg-gray-100 -ml-2">
         <ChevronLeft className="w-5 h-5" aria-hidden="true" />

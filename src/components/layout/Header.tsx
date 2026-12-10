@@ -55,7 +55,7 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
   ) : null;
 
   return (
-    <header className={`bg-white shadow-sm border-b border-gray-200 ${variant === 'hidden-mobile' ? 'hidden md:block' : ''}`}>
+    <header className={`bg-white shadow-sm border-b border-gray-200 print:hidden ${variant === 'hidden-mobile' ? 'hidden md:block' : ''}`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-14 md:h-16">
 

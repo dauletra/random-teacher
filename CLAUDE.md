@@ -184,6 +184,9 @@ npm run dev:emulator     # приложение в режиме emulator; вхо
 ### Пагинация в GradesTab
 - Показываются последние 15 уроков, кнопка "Загрузить ещё" показывает следующие порции (данные уже в памяти из `useJournalData`)
 - Константа `LESSONS_PER_PAGE = 15`
+- Справа колонки «Орт.» и «Жоқ»: средний балл и пропуски по всем урокам журнала, не только показанным (`studentStats` в `src/utils/journalStats.ts`)
+- «Excel-ге жүктеу» — CSV для Excel (`gradesCsv`): BOM, разделитель `;`, запятая в дробях, защита от формул в именах; пустой сегодняшний урок не выгружается
+- «Басып шығару» — `window.print()`; печатаются только показанные уроки, интерфейс вокруг скрыт классами `print:hidden`, альбомная страница в `index.css`
 
 ### useSessionState — debounced persistence
 - Хук `useSessionState` сохраняет в sessionStorage через debounce (500ms по умолчанию)
