@@ -1,7 +1,8 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
-import { t } from '../../i18n';
-import { reportError } from '../../services/monitoring';
+import { t } from '@/i18n';
+import { reportError } from '@/services/monitoring';
+import { Button } from '@/components/ui/Button';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -46,13 +47,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             {t.errorBoundary.hint}
           </p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <button
+            <Button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-4 py-2 min-h-11 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
+              variant="primary" size="md"
             >
               {t.errorBoundary.reload}
-            </button>
+            </Button>
             <a
               href="/dashboard"
               className="px-4 py-2 min-h-11 inline-flex items-center justify-center text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50"

@@ -1,73 +1,31 @@
-# React + TypeScript + Vite
+# Random Teacher
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Электронный журнал и инструменты урока для учителя: классы и журналы, посещаемость и оценки, случайный выбор ученика, деление на группы, рассадка по партам, таймер. Интерфейс на казахском языке.
 
-Currently, two official plugins are available:
+React 19 + TypeScript + Vite, Tailwind CSS 4, Firebase (Auth + Firestore с офлайн-кэшем).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Быстрый старт (без своего Firebase)
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+npm run emulators       # Auth + Firestore локально (нужна Java 21)
+npm run dev:emulator    # http://localhost:5173/login?as=teacher-a
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Команды
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+| Команда | Что делает |
+|---|---|
+| `npm run dev` | Dev-сервер с Firebase из `.env` |
+| `npm run lint` | ESLint, без ошибок и предупреждений |
+| `npm test` | Юнит-тесты (Vitest) |
+| `npm run format` | Prettier для всего репозитория (`format:check` — только проверка) |
+| `npm run test:rules` | Тесты правил Firestore в эмуляторе |
+| `npm run build` | Проверка типов и production-сборка в `dist/` |
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+## Документация
+
+- [`CLAUDE.md`](CLAUDE.md) — архитектура, модель данных, соглашения по коду и интерфейсу.
+- [`docs/setup.md`](docs/setup.md) — свой Firebase-проект и `.env`.
+- [`docs/operations.md`](docs/operations.md) — CI, деплой и откат, мониторинг, App Check, бэкапы.
+- [`reviews/audit-plan-full.md`](reviews/audit-plan-full.md) — аудит кодовой базы и план работ.

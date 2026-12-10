@@ -1,5 +1,5 @@
 import toast from 'react-hot-toast';
-import { t } from '../../i18n';
+import { t } from '@/i18n';
 
 /** A message with an "undo" button, for changes that lose data (a removed grade). */
 export const showUndoToast = (message: string, onUndo: () => void) => {

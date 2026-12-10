@@ -1,5 +1,5 @@
 import { useContext } from 'react';
-import { ConfirmContext, type ConfirmFn } from '../context/ConfirmContext';
+import { ConfirmContext, type ConfirmFn } from '@/context/ConfirmContext';
 
 /**
  * Asks the teacher to confirm in an app dialog instead of window.confirm:

@@ -1,4 +1,4 @@
-import type { Journal, JournalStudent } from '../types/journal.types';
+import type { Journal, JournalStudent } from '@/types/journal.types';
 import {
   COLLECTIONS,
   createDocument,
@@ -8,8 +8,8 @@ import {
   getDocRef,
   setDocumentWithId,
   updateDocument,
-} from '../utils/firestore';
-import { journalStudentId } from '../utils/ids';
+} from '@/utils/firestore';
+import { journalStudentId } from '@/utils/ids';
 import { journalChildRefs } from './cascade';
 
 export const journalService = {

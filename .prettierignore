@@ -1,0 +1,5 @@
+dist
+coverage
+backups
+package-lock.json
+reviews

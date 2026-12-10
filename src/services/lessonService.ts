@@ -1,15 +1,15 @@
 import { doc, Timestamp, writeBatch, type WriteBatch } from 'firebase/firestore';
-import type { Lesson, Grade } from '../types/lesson.types';
+import type { Lesson, Grade } from '@/types/lesson.types';
 import {
   COLLECTIONS,
   currentUid,
   deleteDocument,
   deleteRefsInOrder,
   getDocRef,
-} from '../utils/firestore';
-import { lessonIdFor, lessonRecordId, startOfLocalDay } from '../utils/ids';
-import type { GradeCell, GradeChange } from '../utils/gradeInput';
-import { db } from '../config/firebase';
+} from '@/utils/firestore';
+import { lessonIdFor, lessonRecordId, startOfLocalDay } from '@/utils/ids';
+import type { GradeCell, GradeChange } from '@/utils/gradeInput';
+import { db } from '@/config/firebase';
 import { lessonChildRefs } from './cascade';
 
 /**

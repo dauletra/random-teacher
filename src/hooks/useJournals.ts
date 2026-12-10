@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
-import { journalService } from '../services/journalService';
-import type { Journal } from '../types/journal.types';
-import { COLLECTIONS } from '../utils/firestore';
+import { journalService } from '@/services/journalService';
+import type { Journal } from '@/types/journal.types';
+import { COLLECTIONS } from '@/utils/firestore';
 import { useOwnedList } from './useLive';
 
 /** Live journals of a class; changes made anywhere appear without refetching. */

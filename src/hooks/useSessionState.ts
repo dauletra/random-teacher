@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { saveToSession, loadFromSession } from '../utils/sessionStorage';
+import { saveToSession, loadFromSession } from '@/utils/sessionStorage';
 
 type SetValue<T> = (value: T | ((prev: T) => T)) => void;
 

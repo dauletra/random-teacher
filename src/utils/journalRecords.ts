@@ -1,5 +1,5 @@
-import type { Attendance, Grade, Lesson } from '../types/lesson.types';
-import type { Student } from '../types/student.types';
+import type { Attendance, Grade, Lesson } from '@/types/lesson.types';
+import type { Student } from '@/types/student.types';
 
 /** Attendance and grades of one lesson, by studentId. */
 export interface LessonRecords {

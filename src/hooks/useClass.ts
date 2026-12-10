@@ -1,7 +1,7 @@
-import type { Class } from '../types/class.types';
-import { COLLECTIONS } from '../utils/firestore';
+import type { Class } from '@/types/class.types';
+import { COLLECTIONS } from '@/utils/firestore';
 import { useLiveDoc } from './useLive';
-import { t } from '../i18n';
+import { t } from '@/i18n';
 
 export const useClass = (classId: string) => {
   const { data, status } = useLiveDoc<Class>(COLLECTIONS.CLASSES, classId || undefined);

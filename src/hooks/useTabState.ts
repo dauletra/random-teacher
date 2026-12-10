@@ -1,5 +1,5 @@
 import { useSessionState } from './useSessionState';
-import { createStorageKey } from '../utils/sessionStorage';
+import { createStorageKey } from '@/utils/sessionStorage';
 
 /**
  * Специализированный хук для хранения состояния вкладок журнала

@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
-import { db } from '../config/firebase';
-import type { Class } from '../types/class.types';
+import { db } from '@/config/firebase';
+import type { Class } from '@/types/class.types';
 import { useAuth } from './useAuth';
-import { COLLECTIONS } from '../utils/firestore';
-import { t } from '../i18n';
-import { reportError } from '../services/monitoring';
+import { COLLECTIONS } from '@/utils/firestore';
+import { t } from '@/i18n';
+import { reportError } from '@/services/monitoring';
 
 export const useClasses = () => {
   const { user } = useAuth();

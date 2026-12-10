@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import type { JournalStudent } from '../types/journal.types';
-import { COLLECTIONS } from '../utils/firestore';
+import type { JournalStudent } from '@/types/journal.types';
+import { COLLECTIONS } from '@/utils/firestore';
 import { useOwnedList } from './useLive';
 
 /** Live IDs of the students in a journal. */

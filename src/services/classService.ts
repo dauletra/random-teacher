@@ -1,6 +1,6 @@
 import { collection, doc, Timestamp, writeBatch } from 'firebase/firestore';
-import { db } from '../config/firebase';
-import type { Class } from '../types/class.types';
+import { db } from '@/config/firebase';
+import type { Class } from '@/types/class.types';
 import {
   COLLECTIONS,
   deleteRefsInOrder,
@@ -8,9 +8,9 @@ import {
   getDocRef,
   updateDocument,
   where,
-} from '../utils/firestore';
+} from '@/utils/firestore';
 import { journalChildRefs } from './cascade';
-import { t } from '../i18n';
+import { t } from '@/i18n';
 
 export const DEFAULT_JOURNAL_NAME = t.classSettings.defaultJournal;
 

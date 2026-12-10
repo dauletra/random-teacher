@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
-import type { Class } from '../types/class.types';
-import type { Journal, JournalStudent } from '../types/journal.types';
-import type { Attendance, Grade, Lesson } from '../types/lesson.types';
-import type { Student } from '../types/student.types';
-import { COLLECTIONS } from '../utils/firestore';
-import { indexRecords, sortStudents } from '../utils/journalRecords';
+import type { Class } from '@/types/class.types';
+import type { Journal, JournalStudent } from '@/types/journal.types';
+import type { Attendance, Grade, Lesson } from '@/types/lesson.types';
+import type { Student } from '@/types/student.types';
+import { COLLECTIONS } from '@/utils/firestore';
+import { indexRecords, sortStudents } from '@/utils/journalRecords';
 import { useLiveDoc, useOwnedList } from './useLive';
 
 /**

@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   addDoc,
   setDoc,
@@ -9,14 +8,13 @@ import {
   deleteDoc,
   query,
   where,
-  orderBy,
   Timestamp,
   QueryConstraint,
   writeBatch,
   type DocumentReference,
   type FirestoreDataConverter,
 } from 'firebase/firestore';
-import { auth, db } from '../config/firebase';
+import { auth, db } from '@/config/firebase';
 
 // Collection names
 export const COLLECTIONS = {
@@ -74,7 +72,7 @@ export const typedDoc = <T extends { id: string }>(collectionName: string, docId
   doc(db, collectionName, docId).withConverter(converterFor<T>(collectionName));
 
 // Get collection reference
-export const getCollectionRef = (collectionName: string) => {
+const getCollectionRef = (collectionName: string) => {
   return collection(db, collectionName);
 };
 
@@ -106,24 +104,6 @@ export const setDocumentWithId = async <T extends object>(
     createdAt: Timestamp.now(),
   });
   return docId;
-};
-
-// Get document by ID
-export const getDocument = async <T>(
-  collectionName: string,
-  docId: string
-): Promise<T | null> => {
-  const docSnap = await getDoc(getDocRef(collectionName, docId));
-  return docSnap.exists() ? ({ id: docSnap.id, ...docSnap.data() } as T) : null;
-};
-
-// Get documents with query
-export const getDocuments = async <T>(
-  collectionName: string,
-  ...queryConstraints: QueryConstraint[]
-): Promise<T[]> => {
-  const querySnapshot = await getDocs(query(getCollectionRef(collectionName), ...queryConstraints));
-  return querySnapshot.docs.map(d => ({ id: d.id, ...d.data() })) as T[];
 };
 
 /** References of the signed-in teacher's documents in a collection matching the filters. */
@@ -171,5 +151,5 @@ export const deleteRefsInOrder = async (refs: DocumentReference[]): Promise<void
   }
 };
 
-// Query helpers
-export { where, orderBy, Timestamp };
+// Query helper re-exported for services
+export { where };

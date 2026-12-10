@@ -22,6 +22,7 @@ export const kk = {
   common: {
     confirm: 'Растау',
     loading: 'Жүктелуде...',
+    skipToContent: 'Негізгі мазмұнға өту',
     cancel: 'Болдырмау',
     back: 'Артқа',
     close: 'Жабу',

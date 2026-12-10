@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onSnapshot, query, where } from 'firebase/firestore';
-import { typedCollection, typedDoc } from '../utils/firestore';
+import { typedCollection, typedDoc } from '@/utils/firestore';
 import { useAuth } from './useAuth';
-import { reportError } from '../services/monitoring';
+import { reportError } from '@/services/monitoring';
 
 /**
  * Live Firestore reads. Firestore's own persistent cache (IndexedDB) serves repeat

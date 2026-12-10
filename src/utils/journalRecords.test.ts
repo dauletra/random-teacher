@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Timestamp } from 'firebase/firestore';
-import type { Attendance, Grade, Lesson } from '../types/lesson.types';
-import type { Student } from '../types/student.types';
+import type { Attendance, Grade, Lesson } from '@/types/lesson.types';
+import type { Student } from '@/types/student.types';
 import { gradeText, indexRecords, sortStudents, withLesson } from './journalRecords';
 
 const ts = (ms: number) => ({ toMillis: () => ms }) as unknown as Timestamp;

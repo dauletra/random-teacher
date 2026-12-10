@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import type { Classroom } from '../types/classroom.types';
-import { COLLECTIONS } from '../utils/firestore';
+import type { Classroom } from '@/types/classroom.types';
+import { COLLECTIONS } from '@/utils/firestore';
 import { useOwnedList } from './useLive';
 
 /** Live classrooms of the signed-in teacher, by name. */

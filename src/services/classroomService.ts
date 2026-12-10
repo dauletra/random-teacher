@@ -1,12 +1,12 @@
 import { collection, doc, setDoc, Timestamp } from 'firebase/firestore';
-import { db } from '../config/firebase';
-import type { Classroom } from '../types/classroom.types';
+import { db } from '@/config/firebase';
+import type { Classroom } from '@/types/classroom.types';
 import {
   COLLECTIONS,
   deleteRefsInOrder,
   getDocRef,
   updateDocument,
-} from '../utils/firestore';
+} from '@/utils/firestore';
 import { classroomSeatingRefs } from './cascade';
 
 /** Classrooms are read live with useClassrooms(). */

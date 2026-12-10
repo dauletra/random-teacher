@@ -1,24 +1,23 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense, type ReactNode } from 'react';
-import { ErrorBoundary } from './components/common/ErrorBoundary';
-import { ConfirmProvider } from './components/common/ConfirmProvider';
+import { ErrorBoundary } from '@/components/common/ErrorBoundary';
+import { ConfirmProvider } from '@/components/common/ConfirmProvider';
 import { Toaster } from 'react-hot-toast';
-import { AuthProvider } from './context/AuthContext';
-import { ProtectedRoute } from './components/auth/ProtectedRoute';
-import { Layout } from './components/layout/Layout';
+import { AuthProvider } from '@/context/AuthContext';
+import { ProtectedRoute } from '@/features/auth/ProtectedRoute';
+import { Layout } from '@/components/layout/Layout';
 
 // Each page is its own chunk: the login screen does not download the journal
-const LoginPage = lazy(() => import('./pages/LoginPage').then(m => ({ default: m.LoginPage })));
-const DashboardPage = lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
-const ClassSettingsPage = lazy(() => import('./pages/ClassSettingsPage').then(m => ({ default: m.ClassSettingsPage })));
-const JournalPage = lazy(() => import('./pages/JournalPage').then(m => ({ default: m.JournalPage })));
+const LoginPage = lazy(() => import('@/features/auth/LoginPage').then(m => ({ default: m.LoginPage })));
+const DashboardPage = lazy(() => import('@/features/dashboard/DashboardPage').then(m => ({ default: m.DashboardPage })));
+const ClassSettingsPage = lazy(() => import('@/features/class-settings/ClassSettingsPage').then(m => ({ default: m.ClassSettingsPage })));
+const JournalPage = lazy(() => import('@/features/journal/JournalPage').then(m => ({ default: m.JournalPage })));
 
 const PageLoader = () => (
-  <div className="min-h-screen flex items-center justify-center" role="status" aria-label={t.common.loading}>
-    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
-  </div>
+  <Spinner className="min-h-screen" />
 );
 import { t } from './i18n';
+import { Spinner } from '@/components/ui/Spinner';
 
 // Clears a crash screen when the user navigates to another page.
 const RouteErrorBoundary = ({ children }: { children: ReactNode }) => {

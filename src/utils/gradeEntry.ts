@@ -1,10 +1,10 @@
 import toast from 'react-hot-toast';
-import type { Lesson } from '../types/lesson.types';
-import { lessonService } from '../services/lessonService';
-import { showUndoToast } from '../components/common/undoToast';
+import type { Lesson } from '@/types/lesson.types';
+import { lessonService } from '@/services/lessonService';
+import { showUndoToast } from '@/components/common/undoToast';
 import { planGradeChange, type GradeCell } from './gradeInput';
-import { t } from '../i18n';
-import { reportError } from '../services/monitoring';
+import { t } from '@/i18n';
+import { reportError } from '@/services/monitoring';
 
 const showSaveError = (error: unknown) => {
   reportError(error, 'Error saving grade');

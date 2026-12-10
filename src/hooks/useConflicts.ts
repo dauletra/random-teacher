@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import type { StudentConflict } from '../types/conflict.types';
-import { conflictService } from '../services/conflictService';
+import type { StudentConflict } from '@/types/conflict.types';
+import { conflictService } from '@/services/conflictService';
 
 /**
  * Хук для подписки на конфликты класса

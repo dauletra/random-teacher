@@ -1,6 +1,6 @@
-import type { SeatingDesk, Classroom } from '../types/classroom.types';
-import type { Student } from '../types/student.types';
-import type { StudentConflict } from '../types/conflict.types';
+import type { SeatingDesk, Classroom } from '@/types/classroom.types';
+import type { Student } from '@/types/student.types';
+import type { StudentConflict } from '@/types/conflict.types';
 import { groupingService } from './groupingService';
 
 export type SeatingMode = 'single' | 'pairs';

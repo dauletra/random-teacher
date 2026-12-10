@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
-import { initMonitoring } from './services/monitoring'
+import { initMonitoring } from '@/services/monitoring'
 
 // Loads the error tracker only when VITE_SENTRY_DSN is set
 void initMonitoring()

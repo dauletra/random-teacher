@@ -8,11 +8,12 @@ import {
   onAuthStateChanged
 } from 'firebase/auth';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { auth } from '../config/firebase';
-import type { User, AuthContextType } from '../types/user.types';
+import { auth } from '@/config/firebase';
+import type { User, AuthContextType } from '@/types/user.types';
 import toast from 'react-hot-toast';
-import { t } from '../i18n';
-import { reportError } from '../services/monitoring';
+import { t } from '@/i18n';
+import { reportError } from '@/services/monitoring';
+import { clearAllAppData } from '@/utils/sessionStorage';
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -67,6 +68,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   const logout = async () => {
     try {
       await signOut(auth);
+      // Picked students, groups and seating of this teacher stay off a shared computer
+      clearAllAppData();
     } catch (error) {
       reportError(error, 'Error signing out');
       toast.error(t.login.signOutError);

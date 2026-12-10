@@ -41,53 +41,6 @@ export const loadFromSession = <T>(key: string, defaultValue: T): T => {
 };
 
 /**
- * Удаляет данные из sessionStorage
- */
-export const removeFromSession = (key: string): void => {
-  try {
-    sessionStorage.removeItem(key);
-  } catch (error) {
-    console.error(`Error removing from sessionStorage (key: ${key}):`, error);
-  }
-};
-
-/**
- * Очищает все данные для конкретного урока
- */
-export const clearLessonData = (journalId: string, lessonId: string): void => {
-  try {
-    const prefix = `${SESSION_STORAGE_PREFIX}:journal_${journalId}:lesson_${lessonId}:`;
-    const keys = Object.keys(sessionStorage);
-
-    keys.forEach(key => {
-      if (key.startsWith(prefix)) {
-        sessionStorage.removeItem(key);
-      }
-    });
-  } catch (error) {
-    console.error('Error clearing lesson data:', error);
-  }
-};
-
-/**
- * Очищает все данные для конкретного журнала
- */
-export const clearJournalData = (journalId: string): void => {
-  try {
-    const prefix = `${SESSION_STORAGE_PREFIX}:journal_${journalId}:`;
-    const keys = Object.keys(sessionStorage);
-
-    keys.forEach(key => {
-      if (key.startsWith(prefix)) {
-        sessionStorage.removeItem(key);
-      }
-    });
-  } catch (error) {
-    console.error('Error clearing journal data:', error);
-  }
-};
-
-/**
  * Очищает все данные приложения из sessionStorage
  */
 export const clearAllAppData = (): void => {

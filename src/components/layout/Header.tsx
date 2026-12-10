@@ -1,8 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
-import { useAuth } from '../../hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { SITE_NAME } from '../../config/constants';
-import { t } from '../../i18n';
+import { SITE_NAME } from '@/config/constants';
+import { Logo } from '@/components/ui/Logo';
+import { t } from '@/i18n';
+import { ChevronDown, ChevronLeft } from 'lucide-react';
+import { IconButton } from '@/components/ui/IconButton';
 
 export type HeaderVariant = 'default' | 'back' | 'hidden-mobile';
 
@@ -61,20 +64,7 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
           {/* Desktop left: always logo + text */}
           <div className="hidden md:flex items-center">
             <Link to="/dashboard" className="flex items-center space-x-2">
-              <svg
-                className="w-10 h-10 flex-shrink-0"
-                viewBox="0 0 64 64"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <rect width="64" height="64" rx="12" fill="#4f46e5" />
-                <polygon points="32,14 48,24 32,34 16,24" fill="#a5b4fc" />
-                <polygon points="16,24 32,34 32,50 16,40" fill="#818cf8" />
-                <polygon points="32,34 48,24 48,40 32,50" fill="#6366f1" />
-                <polygon
-                  points="50,12 52,16 56,16 53,19 54,23 50,20 46,23 47,19 44,16 48,16"
-                  fill="white"
-                />
-              </svg>
+              <Logo className="w-10 h-10" />
               <span className="text-xl font-bold text-gray-900">
                 {isDashboard ? SITE_NAME : t.header.allClasses}
               </span>
@@ -85,35 +75,19 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
           <div className="md:hidden flex items-center gap-2 min-w-0">
             {variant === 'back' ? (
               <>
-                <button
+                <IconButton label={t.common.back}
                   onClick={() => navigate('/dashboard')}
-                  aria-label={t.common.back}
-                  className="min-w-11 min-h-11 -ml-2 flex items-center justify-center rounded-lg hover:bg-gray-100 flex-shrink-0"
+                  className="-ml-2 hover:bg-gray-100 flex-shrink-0"
                 >
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                  </svg>
-                </button>
+                  <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+                </IconButton>
                 <span className="text-base font-semibold text-gray-900 truncate">
                   {mobileTitle || t.common.back}
                 </span>
               </>
             ) : (
-              <Link to="/dashboard" className="flex items-center">
-                <svg
-                  className="w-8 h-8 flex-shrink-0"
-                  viewBox="0 0 64 64"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <rect width="64" height="64" rx="12" fill="#4f46e5" />
-                  <polygon points="32,14 48,24 32,34 16,24" fill="#a5b4fc" />
-                  <polygon points="16,24 32,34 32,50 16,40" fill="#818cf8" />
-                  <polygon points="32,34 48,24 48,40 32,50" fill="#6366f1" />
-                  <polygon
-                    points="50,12 52,16 56,16 53,19 54,23 50,20 46,23 47,19 44,16 48,16"
-                    fill="white"
-                  />
-                </svg>
+              <Link to="/dashboard" className="flex items-center" aria-label={SITE_NAME}>
+                <Logo className="w-8 h-8" />
               </Link>
             )}
           </div>
@@ -165,9 +139,7 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
                   className="flex items-center gap-1.5 p-1 min-h-11 rounded-full hover:bg-gray-100 transition-colors"
                 >
                   {avatarSmall}
-                  <svg className={`w-4 h-4 text-gray-500 transition-transform ${menuOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
+                  <ChevronDown className={`w-4 h-4 text-gray-500 transition-transform ${menuOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
                 </button>
 
                 {menuOpen && (

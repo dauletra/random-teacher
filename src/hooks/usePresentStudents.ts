@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { Student } from '../types/student.types';
+import type { Student } from '@/types/student.types';
 
 /**
  * Хук для фильтрации присутствующих учеников

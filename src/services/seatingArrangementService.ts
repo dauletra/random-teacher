@@ -1,8 +1,8 @@
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
-import { db } from '../config/firebase';
-import type { SeatingDesk } from '../types/classroom.types';
-import { COLLECTIONS, currentUid, deleteDocument } from '../utils/firestore';
-import { seatingId } from '../utils/ids';
+import { db } from '@/config/firebase';
+import type { SeatingDesk } from '@/types/classroom.types';
+import { COLLECTIONS, currentUid, deleteDocument } from '@/utils/firestore';
+import { seatingId } from '@/utils/ids';
 
 /**
  * The seating plan of a journal in a classroom: one document per pair, so it

@@ -1,7 +1,7 @@
-import type { Student } from '../types/student.types';
-import type { StudentConflict } from '../types/conflict.types';
-import { hasConflict } from '../utils/conflicts';
-import { t } from '../i18n';
+import type { Student } from '@/types/student.types';
+import type { StudentConflict } from '@/types/conflict.types';
+import { hasConflict } from '@/utils/conflicts';
+import { t } from '@/i18n';
 
 export interface GroupResult {
   id: number;

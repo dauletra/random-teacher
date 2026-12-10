@@ -1,4 +1,4 @@
-import { db } from '../config/firebase';
+import { db } from '@/config/firebase';
 import {
   arrayRemove,
   arrayUnion,
@@ -8,14 +8,14 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import type { ClassConflicts, StudentConflict } from '../types/conflict.types';
-import { COLLECTIONS, currentUid } from '../utils/firestore';
-import { hasConflict, normalizePair } from '../utils/conflicts';
+import type { ClassConflicts, StudentConflict } from '@/types/conflict.types';
+import { COLLECTIONS, currentUid } from '@/utils/firestore';
+import { hasConflict, normalizePair } from '@/utils/conflicts';
 import { reportError } from './monitoring';
 
 const conflictsRef = (classId: string) => doc(db, COLLECTIONS.CONFLICTS, classId);
 
-export { normalizePair } from '../utils/conflicts';
+export { normalizePair } from '@/utils/conflicts';
 
 class ConflictService {
   async getByClassId(classId: string): Promise<StudentConflict[]> {

@@ -1,15 +1,15 @@
 import { collection, doc, Timestamp, writeBatch } from 'firebase/firestore';
-import { db } from '../config/firebase';
-import type { Student } from '../types/student.types';
-import type { StudentName } from '../utils/studentNames';
+import { db } from '@/config/firebase';
+import type { Student } from '@/types/student.types';
+import type { StudentName } from '@/utils/studentNames';
 import {
   COLLECTIONS,
   currentUid,
   deleteRefsInOrder,
   getDocRef,
   updateDocument,
-} from '../utils/firestore';
-import { journalStudentId } from '../utils/ids';
+} from '@/utils/firestore';
+import { journalStudentId } from '@/utils/ids';
 import { studentChildRefs } from './cascade';
 import { conflictService } from './conflictService';
 

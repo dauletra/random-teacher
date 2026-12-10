@@ -12,7 +12,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:rules": "firebase emulators:exec --only firestore --project demo-random-teacher \"vitest run tests/rules --no-file-parallelism\"",
-    "migrate:stage1": "tsx scripts/migrate-stage1.ts"
+    "migrate:stage1": "tsx scripts/migrate-stage1.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@sentry/react": "^11.26.0",
@@ -42,6 +44,7 @@
     "globals": "^16.5.0",
     "jsdom": "^29.1.1",
     "postcss": "^8.5.6",
+    "prettier": "^3.10.2",
     "tailwindcss": "^4.1.18",
     "tsx": "^4.21.0",
     "typescript": "~5.9.3",

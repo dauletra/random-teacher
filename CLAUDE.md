@@ -16,20 +16,38 @@
 ## Структура проекта
 ```
 src/
-├── components/     # Переиспользуемые компоненты
-├── pages/          # Страницы приложения
-├── services/       # Сервисы (Firebase и др.)
-├── hooks/          # Custom React hooks
-├── context/        # React Context для state management
-├── types/          # TypeScript типы и интерфейсы
-├── utils/          # Вспомогательные функции
-├── config/         # Конфигурация (Firebase и др.)
+├── features/       # Экраны по разделам: страница + её части рядом
+│   ├── auth/            # вход, ProtectedRoute
+│   ├── dashboard/       # главная, карточки классов
+│   ├── class-settings/  # настройки класса: ученики, журналы, конфликты
+│   ├── journal/         # журнал: сайдбар, мобильная панель, навигация по урокам, оценки
+│   └── lesson-tools/    # рандомайзер, рассадка, группы, кабинеты
+├── components/
+│   ├── ui/         # Примитивы: Button, IconButton, Spinner, Tabs/TabPanel, Logo
+│   ├── common/     # Modal, ConfirmModal, ErrorBoundary, undo-тост
+│   └── layout/     # Layout, Header, OfflineBanner
+├── services/       # Запись в Firestore, мониторинг
+├── hooks/          # Живые данные (useLive, useJournalData...), useConfirm, useSessionState
+├── context/        # Auth, Confirm
+├── types/          # Типы документов
+├── utils/          # Чистые функции (тесты рядом)
+├── config/         # Firebase
 ├── i18n/           # Все тексты интерфейса (kk.ts)
-└── assets/         # Статические файлы
+└── assets/
 ```
+- Импорты между папками — через алиас `@/` (`import { t } from '@/i18n'`), внутри одной папки — `./`.
+- Код, нужный только одному разделу, живёт в его папке `features/*`; в `components/`, `hooks/`, `utils/` — только общее.
+- Формат — Prettier (`.prettierrc.json`: одинарные кавычки, точка с запятой, ширина 120). Новые и переписанные файлы форматируй `npx prettier --write <файлы>`; весь репозиторий ещё не отформатирован.
+
+### UI-примитивы и доступность
+- Кнопки — `Button` (`variant`: primary / secondary / danger / ghost, `size`: sm / md / lg; md и lg — не ниже 44 px). Кнопка только с иконкой — `IconButton` с обязательным `label` (из него aria-label и title). Иконки — `lucide-react` с `aria-hidden="true"`.
+- Загрузка — `Spinner` (`role="status"`). Вкладки — `Tabs` + `TabPanel` (WAI-ARIA: стрелки, Home/End; панель скрыта атрибутом `hidden` и не размонтируется).
+- У каждого поля есть подпись (`aria-label` или `<label>`), у кнопки с иконкой — `label`. Текст не светлее `text-gray-500` на белом (контраст 4.5:1).
+- Меню и выезжающие панели закрываются по Esc и возвращают фокус на кнопку, открывшую их; закрытая мобильная панель — `inert`.
+- В `Layout` есть ссылка «Негізгі мазмұнға өту» к `<main id="main">`; `prefers-reduced-motion` отключает анимации (`index.css`).
 
 ## Интерфейс: тексты, диалоги, обратная связь
-- **Тексты** — только в `src/i18n/kk.ts` (`import { t } from '../i18n'`, `t.journal.today`, `t.dashboard.welcome(name)`). Строк интерфейса в компонентах нет; новый текст сначала добавь в словарь. Казахские существительные после числа стоят в ед. числе («5 топ»), форм множественного числа не нужно.
+- **Тексты** — только в `src/i18n/kk.ts` (`import { t } from '@/i18n'`, `t.journal.today`, `t.dashboard.welcome(name)`). Строк интерфейса в компонентах нет; новый текст сначала добавь в словарь. Казахские существительные после числа стоят в ед. числе («5 топ»), форм множественного числа не нужно.
 - **Даты** — `t.dates.short` (дд.мм.гггг) и `t.dates.monthYear`: в браузерах нет казахских названий месяцев, `toLocaleDateString('kk-KZ')` не использовать.
 - **Диалоги** — `Modal` (Esc, клик по подложке, удержание фокуса, `role="dialog"`; фокус на элемент с `data-autofocus`). Подтверждения — `const confirm = useConfirm(); if (!(await confirm({ title, message }))) return;`, фокус стоит на «Болдырмау». `window.confirm` не использовать.
 - **Обратная связь** — успешное действие видно в самом интерфейсе (живые данные), поэтому тостов об успехе нет. Тост — только для ошибок (5 с) и для потери данных с кнопкой «Қайтару» (`showUndoToast`).
@@ -49,7 +67,7 @@ npm run dev
 npm run build
 
 # Предпросмотр production build
-npm preview
+npm run preview
 
 # Линтинг кода (ни одной ошибки и ни одного предупреждения, так же в CI)
 npm run lint
@@ -174,4 +192,4 @@ npm run dev:emulator     # приложение в режиме emulator; вхо
 - Используется через `useTabState` для состояния вкладок (Randomizer, Seating, Groups)
 
 ### Черновики оценок
-- Набранный, но не сохранённый текст хранится в JournalPage по ключу `{lessonId}_{studentId}`; сохранённые значения приходят из живых `records`
+- Набранный, но не сохранённый текст хранится в `useGradeEditing` (`src/features/journal/`) по ключу `{lessonId}_{studentId}`; сохранённые значения приходят из живых `records`

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { groupingService } from './groupingService';
-import type { Student } from '../types/student.types';
-import type { StudentConflict } from '../types/conflict.types';
+import type { Student } from '@/types/student.types';
+import type { StudentConflict } from '@/types/conflict.types';
 
 const makeStudents = (n: number): Student[] =>
   Array.from({ length: n }, (_, i) => ({

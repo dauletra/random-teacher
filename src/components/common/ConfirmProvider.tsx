@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { ConfirmModal, type ConfirmOptions } from './ConfirmModal';
-import { ConfirmContext, type ConfirmFn } from '../../context/ConfirmContext';
+import { ConfirmContext, type ConfirmFn } from '@/context/ConfirmContext';
 
 interface Request {
   options: ConfirmOptions;

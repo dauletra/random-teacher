@@ -1,5 +1,5 @@
 import type { DocumentReference } from 'firebase/firestore';
-import { COLLECTIONS, getOwnedRefs, where } from '../utils/firestore';
+import { COLLECTIONS, getOwnedRefs, where } from '@/utils/firestore';
 
 /**
  * Collects every document that hangs off a journal or a student, so deletes can

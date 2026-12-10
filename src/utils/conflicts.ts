@@ -1,4 +1,4 @@
-import type { StudentConflict } from '../types/conflict.types';
+import type { StudentConflict } from '@/types/conflict.types';
 
 /** Stores a pair in one canonical order so A–B and B–A are the same array element. */
 export const normalizePair = (a: string, b: string): StudentConflict =>
