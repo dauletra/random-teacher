@@ -35,16 +35,11 @@ export interface RandomizerTabState {
 }
 
 /**
- * Типы для состояния вкладки Seating
+ * UI choices of the Seating tab (the seating plan itself is stored in Firestore)
  */
 export interface SeatingTabState {
   selectedClassroomId: string;
   seatingMode: 'single' | 'pairs'; // по одному или по двое
-  desksMap: Record<string, Array<{
-    column: number;
-    position: number;
-    studentIds: string[];
-  }>>;
 }
 
 /**

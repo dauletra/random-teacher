@@ -168,7 +168,7 @@ service cloud.firestore {
       allow delete: if canDelete();
     }
 
-    // ---------- classrooms & seating (already owned by teacherId) ----------
+    // ---------- classrooms & seating ----------
     match /classrooms/{classroomId} {
       allow get: if canGet();
       allow list: if ownsExisting();
@@ -177,11 +177,19 @@ service cloud.firestore {
       allow delete: if canDelete();
     }
 
+    // Seating plan of a journal in a classroom: {journalId}_{classroomId}
+    function validSeating(id, d) {
+      return d.journalId is string
+        && d.classroomId is string
+        && id == d.journalId + '_' + d.classroomId
+        && d.desks is list && d.desks.size() <= 200;
+    }
+
     match /seatingArrangements/{seatingId} {
       allow get: if canGet();
       allow list: if ownsExisting();
-      allow create: if ownsIncoming();
-      allow update: if ownsExisting() && ownsIncoming();
+      allow create: if canCreate(validSeating(seatingId, request.resource.data));
+      allow update: if canUpdate(validSeating(seatingId, request.resource.data), ['teacherId', 'journalId', 'classroomId']);
       allow delete: if canDelete();
     }
 

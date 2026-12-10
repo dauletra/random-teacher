@@ -1,14 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { journalService } from '../services/journalService';
-import { studentService } from '../services/studentService';
-import { classService } from '../services/classService';
 import { lessonService } from '../services/lessonService';
 import { Timestamp } from 'firebase/firestore';
 import toast from 'react-hot-toast';
-import type { Journal } from '../types/journal.types';
-import type { Student } from '../types/student.types';
-import type { Lesson, Grade } from '../types/lesson.types';
 import { GradesTab } from '../components/lesson/GradesTab';
 import { RandomizerTab } from '../components/lesson/RandomizerTab';
 import { SeatingTab } from '../components/lesson/SeatingTab';
@@ -16,93 +10,56 @@ import { GroupsTab } from '../components/lesson/GroupsTab';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { LessonToolbar } from '../components/lesson/LessonToolbar';
 import { StudentBottomSheet } from '../components/lesson/StudentBottomSheet';
-import { parseGradeInput, sanitizeGradeInput } from '../utils/gradeInput';
+import { sanitizeGradeInput } from '../utils/gradeInput';
+import { notifyGradeOutcome } from '../utils/gradeMessages';
+import { lessonRecordId } from '../utils/ids';
+import { EMPTY_RECORDS, gradeText, withLesson } from '../utils/journalRecords';
+import { useJournalData } from '../hooks/useJournalData';
 
-/** Adds the lesson to the list if missing and keeps the list newest first. */
-const withLesson = (lessons: Lesson[], lesson: Lesson): Lesson[] =>
-  (lessons.some(l => l.id === lesson.id) ? lessons : [...lessons, lesson])
-    .sort((a, b) => b.date.toMillis() - a.date.toMillis());
+const isToday = (date: Timestamp): boolean => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const lessonDate = date.toDate();
+  lessonDate.setHours(0, 0, 0, 0);
+  return today.getTime() === lessonDate.getTime();
+};
+
+const formatDate = (date: Timestamp): string =>
+  date.toDate().toLocaleDateString('kk-KZ', { day: '2-digit', month: '2-digit', year: '2-digit' });
 
 export const JournalPage = () => {
   const { journalId } = useParams<{ journalId: string }>();
   const navigate = useNavigate();
-  const [journal, setJournal] = useState<Journal | null>(null);
-  const [students, setStudents] = useState<Student[]>([]);
-  const [className, setClassName] = useState<string>('');
-  const [loading, setLoading] = useState(true);
-  const loadingRef = useRef(false);
 
-  // Lesson data
-  const [currentLesson, setCurrentLesson] = useState<Lesson | null>(null);
-  const [allLessons, setAllLessons] = useState<Lesson[]>([]);
-  const [currentLessonIndex, setCurrentLessonIndex] = useState(0);
-  const [attendance, setAttendance] = useState<Map<string, boolean>>(new Map());
-  const [grades, setGrades] = useState<Map<string, Grade>>(new Map());
-  const [gradeInputs, setGradeInputs] = useState<Map<string, string>>(new Map());
+  // One live source for the sidebar, the mobile sheet and the grades table
+  const { journal, journalStatus, retry, className, students, savedLessons, records, loading } =
+    useJournalData(journalId);
+
+  // Today is always listed; its document is created with the first record
+  const today = useMemo(() => (journalId ? lessonService.lessonFor(journalId) : null), [journalId]);
+  const lessons = useMemo(() => (today ? withLesson(savedLessons, today) : savedLessons), [savedLessons, today]);
+
+  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
+  const currentLessonIndex = Math.max(0, lessons.findIndex(l => l.id === (selectedLessonId ?? today?.id)));
+  const currentLesson = lessons[currentLessonIndex] ?? null;
+  const { attendance, grades } = (currentLesson && records.get(currentLesson.id)) || EMPTY_RECORDS;
+
+  // Text being typed, by `${lessonId}_${studentId}`; saved values come from `records`
+  const [drafts, setDrafts] = useState<Map<string, string>>(new Map());
+  const gradeInputs = useMemo(() => {
+    const inputs = new Map<string, string>();
+    if (!currentLesson) return inputs;
+    students.forEach(s => {
+      inputs.set(s.id, gradeText(drafts.get(lessonRecordId(currentLesson.id, s.id)), grades.get(s.id)));
+    });
+    return inputs;
+  }, [students, drafts, grades, currentLesson]);
+
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'randomizer' | 'seating' | 'group' | 'allGrades'>('randomizer');
   const [showLessonMenu, setShowLessonMenu] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showBottomSheet, setShowBottomSheet] = useState(false);
-
-  const loadData = React.useCallback(async () => {
-    if (!journalId) return;
-
-    // Prevent concurrent calls to loadData
-    if (loadingRef.current) return;
-
-    try {
-      loadingRef.current = true;
-      setLoading(true);
-
-      // Today's lesson is built locally; its document is created with the first record.
-      const todayLesson = lessonService.lessonFor(journalId);
-
-      // Phase 1: journal and its lessons in parallel
-      const [journalData, lessons] = await Promise.all([
-        journalService.getById(journalId),
-        lessonService.getByJournalId(journalId),
-      ]);
-
-      if (!journalData) {
-        throw new Error('Journal not found');
-      }
-      setJournal(journalData);
-
-      const lessonList = withLesson(lessons, todayLesson);
-      setAllLessons(lessonList);
-      setCurrentLesson(todayLesson);
-      setCurrentLessonIndex(lessonList.findIndex(l => l.id === todayLesson.id));
-
-      // Phase 2: class, journal membership and class students in parallel.
-      // Students are loaded by classId (one query) and filtered by membership, so stale
-      // links to deleted students are simply skipped.
-      const [classData, studentIds, classStudents] = await Promise.all([
-        classService.getById(journalData.classId),
-        journalService.getStudentsByJournalId(journalId),
-        studentService.getByClassId(journalData.classId),
-      ]);
-
-      setClassName(classData?.name || '');
-
-      const memberIds = new Set(studentIds);
-      const studentsData = classStudents
-        .filter(s => memberIds.has(s.id))
-        .sort((a, b) =>
-          a.lastName.localeCompare(b.lastName, 'ru') || a.firstName.localeCompare(b.firstName, 'ru')
-        );
-      setStudents(studentsData);
-    } catch (error) {
-      console.error('Error loading journal data:', error);
-    } finally {
-      setLoading(false);
-      loadingRef.current = false;
-    }
-  }, [journalId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
 
   // Close menu on click outside
   useEffect(() => {
@@ -119,106 +76,33 @@ export const JournalPage = () => {
     return () => document.removeEventListener('click', handleClickOutside);
   }, [openMenuId, showLessonMenu]);
 
-  // Load lesson data (attendance and grades)
-  useEffect(() => {
-    const loadLessonData = async () => {
-      if (!currentLesson) return;
-
-      try {
-        // Load attendance and grades in parallel
-        const [attendanceData, gradesData] = await Promise.all([
-          lessonService.getAttendance(currentLesson.id),
-          lessonService.getGrades(currentLesson.id),
-        ]);
-
-        const attendanceMap = new Map<string, boolean>();
-        attendanceData.forEach(a => {
-          attendanceMap.set(a.studentId, a.isPresent);
-        });
-        setAttendance(attendanceMap);
-
-        const gradesMap = new Map<string, Grade>();
-        const inputsMap = new Map<string, string>();
-        gradesData.forEach(g => {
-          gradesMap.set(g.studentId, g);
-          inputsMap.set(g.studentId, g.grade.toString());
-        });
-        setGrades(gradesMap);
-        setGradeInputs(inputsMap);
-      } catch (error) {
-        console.error('Error loading lesson data:', error);
-      }
-    };
-
-    loadLessonData();
-  }, [currentLesson]);
-
-  const isToday = (date: Timestamp): boolean => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const lessonDate = date.toDate();
-    lessonDate.setHours(0, 0, 0, 0);
-    return today.getTime() === lessonDate.getTime();
-  };
-
-  const formatDate = (date: Timestamp): string => {
-    return date.toDate().toLocaleDateString('kk-KZ', {
-      day: '2-digit',
-      month: '2-digit',
-      year: '2-digit'
-    });
-  };
-
   const handlePrevLesson = () => {
-    if (currentLessonIndex < allLessons.length - 1) {
-      const newIndex = currentLessonIndex + 1;
-      setCurrentLessonIndex(newIndex);
-      setCurrentLesson(allLessons[newIndex]);
-    }
+    const older = lessons[currentLessonIndex + 1];
+    if (older) setSelectedLessonId(older.id);
   };
 
   const handleNextLesson = () => {
-    if (currentLessonIndex > 0) {
-      const newIndex = currentLessonIndex - 1;
-      setCurrentLessonIndex(newIndex);
-      setCurrentLesson(allLessons[newIndex]);
-    }
+    const newer = lessons[currentLessonIndex - 1];
+    if (newer) setSelectedLessonId(newer.id);
   };
 
   const handleDeleteLesson = async () => {
-    if (!currentLesson || !journalId) return;
+    if (!currentLesson || !today) return;
+
+    // Today stays listed (empty); otherwise move to the newer neighbour
+    const deletingToday = currentLesson.id === today.id;
+    const neighbour = lessons[currentLessonIndex - 1] ?? lessons[currentLessonIndex + 1];
+    setSelectedLessonId(deletingToday ? today.id : neighbour?.id ?? today.id);
+    setShowDeleteModal(false);
+    setShowLessonMenu(false);
 
     try {
       await lessonService.delete(currentLesson.id);
       toast.success('Сабақ жойылды');
-
-      // Today stays available as an empty lesson even after its records are deleted
-      const lessons = withLesson(
-        await lessonService.getByJournalId(journalId),
-        lessonService.lessonFor(journalId)
-      );
-      setAllLessons(lessons);
-
-      // Move to the newer neighbour if possible, otherwise the closest remaining lesson
-      const newIndex = Math.min(Math.max(currentLessonIndex - 1, 0), lessons.length - 1);
-      setCurrentLessonIndex(newIndex);
-      setCurrentLesson(lessons[newIndex]);
-
-      setShowDeleteModal(false);
-      setShowLessonMenu(false);
     } catch (error) {
       console.error('Error deleting lesson:', error);
       toast.error('Сабақты жою кезінде қате кетті');
     }
-  };
-
-  const setMapEntry = <V,>(setter: React.Dispatch<React.SetStateAction<Map<string, V>>>, key: string, value: NoInfer<V> | undefined) => {
-    setter(prev => {
-      const next = new Map(prev);
-      if (value === undefined) next.delete(key);
-      else next.set(key, value);
-      return next;
-    });
   };
 
   const handleToggleAttendance = async (studentId: string) => {
@@ -228,7 +112,6 @@ export const JournalPage = () => {
 
     try {
       await lessonService.setAttendance(currentLesson, studentId, newStatus);
-      setMapEntry(setAttendance, studentId, newStatus);
       toast.success(newStatus ? 'Оқушы сабақта деп белгіленді' : 'Оқушы сабақта жоқ деп белгіленді');
     } catch (error) {
       console.error('Error updating attendance:', error);
@@ -237,51 +120,37 @@ export const JournalPage = () => {
   };
 
   const handleGradeChange = (studentId: string, value: string) => {
+    if (!currentLesson) return;
     const sanitized = sanitizeGradeInput(value);
     if (sanitized === null) return; // ignore keystrokes that can't form a valid value
-    setMapEntry(setGradeInputs, studentId, sanitized);
+    const key = lessonRecordId(currentLesson.id, studentId);
+    setDrafts(prev => new Map(prev).set(key, sanitized));
   };
 
   const handleSaveGrade = async (studentId: string) => {
     if (!currentLesson) return;
 
-    const parsed = parseGradeInput(gradeInputs.get(studentId));
-    const existingGrade = grades.get(studentId);
+    const key = lessonRecordId(currentLesson.id, studentId);
+    const draft = drafts.get(key);
+    if (draft === undefined) return; // nothing typed
 
     try {
-      if (parsed.kind === 'empty') {
-        if (!existingGrade) return;
-        await lessonService.removeGrade(currentLesson.id, studentId);
-        setMapEntry(setGrades, studentId, undefined);
-        setMapEntry(setGradeInputs, studentId, undefined);
-        toast.success('Баға жойылды');
-        return;
-      }
-
-      // "н" marks the student absent and removes the grade
-      if (parsed.kind === 'absent') {
-        await lessonService.markAbsent(currentLesson, studentId);
-        setMapEntry(setAttendance, studentId, false);
-        setMapEntry(setGrades, studentId, undefined);
-        setMapEntry(setGradeInputs, studentId, undefined);
-        toast.success('Оқушы жоқ деп белгіленді');
-        return;
-      }
-
-      if (parsed.kind === 'invalid') {
-        toast.error('Баға 1 мен 10-ның арасында болу керек');
-        return;
-      }
-
-      if (existingGrade?.grade === parsed.grade) return; // unchanged: no write, no toast
-
-      const saved = await lessonService.saveGrade(currentLesson, studentId, parsed.grade);
-      setMapEntry(setAttendance, studentId, true);
-      setMapEntry(setGrades, studentId, saved);
-      toast.success('Баға сақталды');
+      const outcome = await lessonService.applyGradeInput(currentLesson, studentId, draft, {
+        grade: grades.get(studentId)?.grade,
+        isPresent: attendance.get(studentId),
+      });
+      notifyGradeOutcome(outcome);
     } catch (error) {
       console.error('Error saving grade:', error);
       toast.error('Сақтау кезінде қате кетті');
+    } finally {
+      // Drop the draft unless the teacher has already typed something newer
+      setDrafts(prev => {
+        if (prev.get(key) !== draft) return prev;
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
@@ -294,9 +163,28 @@ export const JournalPage = () => {
   }
 
   if (!journal) {
+    const canRetry = journalStatus === 'unavailable' || journalStatus === 'error';
     return (
-      <div className="text-center py-12">
-        <p className="text-red-600">Журнал табылмады</p>
+      <div className="text-center py-12 px-4">
+        <p className="text-red-600 font-medium">
+          {canRetry ? 'Журнал жүктелмеді' : 'Журнал табылмады'}
+        </p>
+        {canRetry && (
+          <>
+            <p className="text-sm text-gray-600 mt-2">Интернетке қосылуды тексеріп, қайталап көріңіз.</p>
+            <button
+              onClick={retry}
+              className="mt-4 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700"
+            >
+              Қайталау
+            </button>
+          </>
+        )}
+        <div className="mt-4">
+          <button onClick={() => navigate('/dashboard')} className="text-sm text-indigo-600 hover:underline">
+            Басты бетке
+          </button>
+        </div>
       </div>
     );
   }
@@ -306,6 +194,7 @@ export const JournalPage = () => {
   };
 
   const absentCount = students.filter(s => !isStudentPresent(s.id)).length;
+  const currentGrade = (studentId: string) => grades.get(studentId);
 
   return (
     <div className="flex flex-col md:flex-row h-screen md:h-[calc(100vh-4rem)]">
@@ -358,7 +247,7 @@ export const JournalPage = () => {
             {students.map((student) => {
               const isPresent = isStudentPresent(student.id);
               const gradeInput = gradeInputs.get(student.id) || '';
-              const currentGrade = grades.get(student.id);
+              const savedGrade = currentGrade(student.id);
 
               return (
                 <div
@@ -402,7 +291,7 @@ export const JournalPage = () => {
                     disabled={!isPresent}
                     placeholder="-"
                     className={`w-10 px-2 py-1 text-sm text-center border rounded-md transition-colors ${
-                      currentGrade
+                      savedGrade
                         ? 'border-indigo-300 bg-indigo-50'
                         : 'border-gray-300'
                     } disabled:bg-gray-100 disabled:cursor-not-allowed disabled:text-gray-400`}
@@ -439,7 +328,7 @@ export const JournalPage = () => {
               <div className="mb-3 md:mb-6 flex items-center justify-between bg-white rounded-lg shadow px-3 py-2 md:p-4">
                 <button
                   onClick={handlePrevLesson}
-                  disabled={currentLessonIndex >= allLessons.length - 1}
+                  disabled={currentLessonIndex >= lessons.length - 1}
                   className="p-1.5 md:p-2 rounded-lg hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -569,9 +458,7 @@ export const JournalPage = () => {
               {journal && journalId && currentLesson && (
                 <div style={{ display: activeTab === 'seating' ? 'block' : 'none' }}>
                   <SeatingTab
-                    key={currentLesson.id}
                     journalId={journalId}
-                    lessonId={currentLesson.id}
                     classId={journal.classId}
                     students={students}
                     attendance={attendance}
@@ -594,7 +481,7 @@ export const JournalPage = () => {
 
               {journalId && (
                 <div style={{ display: activeTab === 'allGrades' ? 'block' : 'none' }}>
-                  <GradesTab journalId={journalId} students={students} />
+                  <GradesTab students={students} lessons={lessons} records={records} />
                 </div>
               )}
             </div>

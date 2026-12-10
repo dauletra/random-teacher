@@ -1,20 +1,23 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useMemo } from 'react';
 import { lessonService } from '../../services/lessonService';
 import { Timestamp } from 'firebase/firestore';
 import toast from 'react-hot-toast';
 import type { Student } from '../../types/student.types';
-import type { Lesson, Grade } from '../../types/lesson.types';
-import { ABSENT_MARK, parseGradeInput, sanitizeGradeInput } from '../../utils/gradeInput';
+import type { Lesson } from '../../types/lesson.types';
+import { ABSENT_MARK, sanitizeGradeInput } from '../../utils/gradeInput';
+import { notifyGradeOutcome } from '../../utils/gradeMessages';
+import { EMPTY_RECORDS, type LessonRecords } from '../../utils/journalRecords';
 
 interface GradesTabProps {
-  journalId: string;
   students: Student[];
+  /** All lessons of the journal, newest first (from useJournalData). */
+  lessons: Lesson[];
+  /** Live attendance and grades by lessonId (from useJournalData). */
+  records: Map<string, LessonRecords>;
 }
 
-interface LessonData {
+interface LessonData extends LessonRecords {
   lesson: Lesson;
-  grades: Map<string, Grade>;
-  attendance: Map<string, boolean>;
 }
 
 interface MonthGroup {
@@ -30,99 +33,27 @@ interface EditingCell {
 
 const LESSONS_PER_PAGE = 15;
 
-export const GradesTab: React.FC<GradesTabProps> = ({ journalId, students }) => {
-  const [loading, setLoading] = useState(true);
-  const [lessonsData, setLessonsData] = useState<LessonData[]>([]);
+/**
+ * All grades of the journal. Reads the same live records as the sidebar, so a
+ * grade entered anywhere shows here at once, and edits here show in the sidebar.
+ */
+export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records }) => {
   const [editingCell, setEditingCell] = useState<EditingCell | null>(null);
   const [editValue, setEditValue] = useState<string>('');
-  const [allLessons, setAllLessons] = useState<Lesson[]>([]);
-  const [loadedCount, setLoadedCount] = useState(LESSONS_PER_PAGE);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const dataLoadedRef = useRef(false);
+  const [visibleCount, setVisibleCount] = useState(LESSONS_PER_PAGE);
 
-  useEffect(() => {
-    // Prevent re-loading when tab becomes visible again (display:none -> block)
-    if (!dataLoadedRef.current) {
-      loadAllData();
-    }
-  }, [journalId]);
+  // Oldest to newest for the table; only the latest `visibleCount` lessons are shown
+  const lessonsData = useMemo<LessonData[]>(
+    () =>
+      lessons
+        .slice(0, visibleCount)
+        .reverse()
+        .map(lesson => ({ lesson, ...(records.get(lesson.id) ?? EMPTY_RECORDS) })),
+    [lessons, records, visibleCount]
+  );
 
-  const loadLessonDetails = async (lessons: Lesson[]): Promise<LessonData[]> => {
-    if (lessons.length === 0) return [];
-
-    // Load grades and attendance for given lessons in parallel
-    const allData = await Promise.all(
-      lessons.map(async (lesson) => {
-        const [grades, attendance] = await Promise.all([
-          lessonService.getGrades(lesson.id),
-          lessonService.getAttendance(lesson.id)
-        ]);
-
-        const gradesMap = new Map<string, Grade>();
-        grades.forEach(g => gradesMap.set(g.studentId, g));
-
-        const attendanceMap = new Map<string, boolean>();
-        attendance.forEach(a => attendanceMap.set(a.studentId, a.isPresent));
-
-        return { lesson, grades: gradesMap, attendance: attendanceMap };
-      })
-    );
-
-    return allData;
-  };
-
-  const loadAllData = async () => {
-    try {
-      setLoading(true);
-
-      // Load all lessons (just the lesson list — lightweight)
-      const lessons = await lessonService.getByJournalId(journalId);
-
-      // Sort lessons from oldest to newest for table display
-      const sortedLessons = [...lessons].sort((a, b) =>
-        a.date.toMillis() - b.date.toMillis()
-      );
-
-      setAllLessons(sortedLessons);
-
-      // Load details only for the latest N lessons (end of array = most recent)
-      const initialSlice = sortedLessons.slice(-LESSONS_PER_PAGE);
-      const initialData = await loadLessonDetails(initialSlice);
-
-      setLessonsData(initialData);
-      setLoadedCount(LESSONS_PER_PAGE);
-      dataLoadedRef.current = true;
-    } catch (error) {
-      console.error('Error loading grades data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleLoadMore = async () => {
-    try {
-      setLoadingMore(true);
-
-      const newCount = loadedCount + LESSONS_PER_PAGE;
-      // Load the next batch (older lessons)
-      const startIdx = Math.max(0, allLessons.length - newCount);
-      const endIdx = allLessons.length - loadedCount;
-      const nextSlice = allLessons.slice(startIdx, endIdx);
-
-      const moreData = await loadLessonDetails(nextSlice);
-
-      // Prepend older lessons to the beginning
-      setLessonsData(prev => [...moreData, ...prev]);
-      setLoadedCount(newCount);
-    } catch (error) {
-      console.error('Error loading more grades:', error);
-      toast.error('Қате загрузки данных');
-    } finally {
-      setLoadingMore(false);
-    }
-  };
-
-  const hasMore = allLessons.length > loadedCount;
+  const hasMore = lessons.length > visibleCount;
+  const handleLoadMore = () => setVisibleCount(count => count + LESSONS_PER_PAGE);
 
   const formatDay = (date: Timestamp): string => {
     return date.toDate().getDate().toString();
@@ -190,56 +121,23 @@ export const GradesTab: React.FC<GradesTabProps> = ({ journalId, students }) => 
 
   const handleSaveGrade = async (studentId: string, lessonId: string) => {
     if (!editingCell) return;
+    const value = editValue;
+    setEditingCell(null);
+    setEditValue('');
 
     const lessonData = lessonsData.find(ld => ld.lesson.id === lessonId);
     if (!lessonData) return;
 
-    const { lesson } = lessonData;
-    const existingGrade = lessonData.grades.get(studentId);
-    const parsed = parseGradeInput(editValue);
-
-    const finishEditing = () => {
-      setEditingCell(null);
-      setEditValue('');
-    };
-
-    // Applies a change to one lesson's maps without mutating current state
-    const updateLesson = (isPresent: boolean | undefined, grade: Grade | undefined) => {
-      setLessonsData(prev => prev.map(ld => {
-        if (ld.lesson.id !== lessonId) return ld;
-        const attendance = new Map(ld.attendance);
-        const grades = new Map(ld.grades);
-        if (isPresent !== undefined) attendance.set(studentId, isPresent);
-        if (grade) grades.set(studentId, grade);
-        else grades.delete(studentId);
-        return { ...ld, attendance, grades };
-      }));
-    };
-
     try {
-      if (parsed.kind === 'empty') {
-        if (existingGrade) {
-          await lessonService.removeGrade(lessonId, studentId);
-          updateLesson(undefined, undefined);
-          toast.success('Баға жойылды');
-        }
-      } else if (parsed.kind === 'absent') {
-        await lessonService.markAbsent(lesson, studentId);
-        updateLesson(false, undefined);
-        toast.success('Оқушы жоқ деп белгіленді');
-      } else if (parsed.kind === 'invalid') {
-        toast.error('Баға 1 мен 10-ның арасында болу керек');
-      } else if (existingGrade?.grade !== parsed.grade || lessonData.attendance.get(studentId) === false) {
-        const saved = await lessonService.saveGrade(lesson, studentId, parsed.grade);
-        updateLesson(true, saved);
-        toast.success('Баға сақталды');
-      }
+      const outcome = await lessonService.applyGradeInput(lessonData.lesson, studentId, value, {
+        grade: lessonData.grades.get(studentId)?.grade,
+        isPresent: lessonData.attendance.get(studentId),
+      });
+      notifyGradeOutcome(outcome);
     } catch (error) {
       console.error('Error saving grade:', error);
       toast.error('Сақтау кезінде қате кетті');
     }
-
-    finishEditing();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent, studentId: string, lessonId: string) => {
@@ -281,15 +179,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ journalId, students }) => 
     };
   };
 
-  const monthGroups = useMemo(() => getMonthGroups(), [lessonsData]);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
-      </div>
-    );
-  }
+  const monthGroups = getMonthGroups();
 
   if (lessonsData.length === 0) {
     return (
@@ -304,7 +194,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ journalId, students }) => 
       <div className="p-3 md:p-4 border-b border-gray-200">
         <h3 className="text-base md:text-lg font-semibold text-gray-900">Барлығы оценки</h3>
         <p className="text-xs md:text-sm text-gray-600 mt-1">
-          Показано уроков: {lessonsData.length} из {allLessons.length}
+          Показано уроков: {lessonsData.length} из {lessons.length}
         </p>
       </div>
 
@@ -313,17 +203,9 @@ export const GradesTab: React.FC<GradesTabProps> = ({ journalId, students }) => 
         <div className="px-3 md:px-4 py-2 border-b border-gray-200 bg-gray-50">
           <button
             onClick={handleLoadMore}
-            disabled={loadingMore}
             className="w-full px-4 py-2 text-sm font-medium text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {loadingMore ? (
-              <span className="flex items-center justify-center gap-2">
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-indigo-600"></div>
-                Жүктелуде...
-              </span>
-            ) : (
-              `Загрузить ещё ${Math.min(LESSONS_PER_PAGE, allLessons.length - loadedCount)} уроков`
-            )}
+            {`Загрузить ещё ${Math.min(LESSONS_PER_PAGE, lessons.length - visibleCount)} уроков`}
           </button>
         </div>
       )}

@@ -1,136 +1,90 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import type { Student } from '../../types/student.types';
-import type { Classroom, SeatingDesk } from '../../types/classroom.types';
+import type { Classroom, SeatingArrangement, SeatingDesk } from '../../types/classroom.types';
 import { classroomService } from '../../services/classroomService';
 import { seatingService } from '../../services/seatingService';
+import { seatingArrangementService } from '../../services/seatingArrangementService';
 import { SeatingGrid } from '../classroom/SeatingGrid';
 import { ClassroomManagementModal } from '../classroom/ClassroomManagementModal';
 import { useAuth } from '../../hooks/useAuth';
 import { useTabState, type SeatingTabState } from '../../hooks/useTabState';
 import { useConflicts } from '../../hooks/useConflicts';
 import { usePresentStudents } from '../../hooks/usePresentStudents';
+import { useClassrooms } from '../../hooks/useClassrooms';
+import { useLiveDoc } from '../../hooks/useLive';
+import { COLLECTIONS } from '../../utils/firestore';
+import { seatingId } from '../../utils/ids';
 
 interface SeatingTabProps {
   journalId: string;
-  lessonId: string;
   classId: string;
   students: Student[];
   attendance: Map<string, boolean>;
 }
 
-export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, lessonId, classId, students, attendance }) => {
+const createEmptyDesks = (classroom: Classroom): SeatingDesk[] => {
+  const desks: SeatingDesk[] = [];
+  classroom.desksPerColumn.forEach((count, columnIndex) => {
+    for (let pos = 0; pos < count; pos++) {
+      desks.push({ column: columnIndex, position: pos, studentIds: [] });
+    }
+  });
+  return desks;
+};
+
+/** A saved plan fits only the layout it was drawn for. */
+const fitsClassroom = (desks: SeatingDesk[], classroom: Classroom) =>
+  desks.length === classroom.desksPerColumn.reduce((sum, n) => sum + n, 0) &&
+  desks.every(d => d.column < classroom.columns && d.position < (classroom.desksPerColumn[d.column] ?? 0));
+
+/**
+ * Seating plans are stored in Firestore per journal and classroom, so they stay
+ * after closing the tab and are the same on every device. Only the UI choices
+ * (selected classroom, mode) live in sessionStorage.
+ */
+export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, students, attendance }) => {
   const { user } = useAuth();
-  const [classrooms, setClassrooms] = useState<Classroom[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { classrooms, loading } = useClassrooms();
   const [showManagementModal, setShowManagementModal] = useState(false);
 
-  // Хуки
   const conflicts = useConflicts(classId);
   const presentStudents = usePresentStudents(students, attendance);
 
-  // Сохраняемое состояние вкладки
-  const [savedState, setSavedState] = useTabState<SeatingTabState>(
-    journalId,
-    lessonId,
-    'seating',
-    {
-      selectedClassroomId: '',
-      seatingMode: 'pairs',
-      desksMap: {},
-    }
+  const [savedState, setSavedState] = useTabState<SeatingTabState>(journalId, 'journal', 'seating', {
+    selectedClassroomId: '',
+    seatingMode: 'pairs',
+  });
+
+  // Fall back to the first classroom if the stored one is gone
+  const selectedClassroom =
+    classrooms.find(c => c.id === savedState.selectedClassroomId) ?? classrooms[0] ?? null;
+  const selectedClassroomId = selectedClassroom?.id ?? '';
+  const seatingMode = savedState.seatingMode || 'pairs';
+
+  const setSelectedClassroomId = (id: string) => setSavedState(prev => ({ ...prev, selectedClassroomId: id }));
+  const setSeatingMode = (mode: 'single' | 'pairs') => setSavedState(prev => ({ ...prev, seatingMode: mode }));
+
+  const arrangement = useLiveDoc<SeatingArrangement>(
+    COLLECTIONS.SEATING_ARRANGEMENTS,
+    selectedClassroomId ? seatingId(journalId, selectedClassroomId) : undefined
   );
 
-  const selectedClassroomId = savedState.selectedClassroomId;
-  const setSelectedClassroomId = (id: string) => {
-    setSavedState(prev => ({ ...prev, selectedClassroomId: id }));
-  };
-
-  const seatingMode = savedState.seatingMode || 'pairs';
-  const setSeatingMode = (mode: 'single' | 'pairs') => {
-    setSavedState(prev => ({ ...prev, seatingMode: mode }));
-  };
-
-  const desksMap = savedState.desksMap ?? {};
-  const desks = desksMap[selectedClassroomId] ?? [];
-  const setDesks = (newDesks: SeatingDesk[]) => {
-    setSavedState(prev => ({
-      ...prev,
-      desksMap: { ...(prev.desksMap ?? {}), [selectedClassroomId]: newDesks },
-    }));
-  };
-
-  // Track if data was already loaded (prevent re-fetch when tab becomes visible)
-  const dataLoadedRef = useRef(false);
-
-  // Жүктелуде кабинетов учителя
-  useEffect(() => {
-    if (!dataLoadedRef.current) {
-      loadData();
-    }
-  }, [journalId, user]);
-
-  // Синхронизация выбранного кабинета с доступными кабинетами
-  useEffect(() => {
-    if (classrooms.length > 0 && !selectedClassroomId) {
-      setSelectedClassroomId(classrooms[0].id);
-    }
-  }, [classrooms, selectedClassroomId]);
-
-  // Инициализация пустых парт при выборе кабинета (только если ещё нет данных для этого кабинета)
-  useEffect(() => {
-    if (selectedClassroomId) {
-      const classroom = classrooms.find(c => c.id === selectedClassroomId);
-      if (classroom && !desksMap[selectedClassroomId]) {
-        const emptyDesks = createEmptyDesks(classroom);
-        setDesks(emptyDesks);
-      }
-    }
-  }, [selectedClassroomId, classrooms]);
-
-  const loadData = async () => {
-    if (!user) return;
-
-    try {
-      setLoading(true);
-
-      // Загрузить все кабинеты учителя
-      const classroomsData = await classroomService.getByTeacherId(user.uid);
-      setClassrooms(classroomsData);
-
-      // Таңдау первый доступный кабинет
-      if (classroomsData.length > 0) {
-        setSelectedClassroomId(classroomsData[0].id);
-      }
-      dataLoadedRef.current = true;
-    } catch (error) {
-      console.error('Error loading seating data:', error);
-      toast.error('Қате загрузки данных');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const createEmptyDesks = (classroom: Classroom): SeatingDesk[] => {
-    const desks: SeatingDesk[] = [];
-    classroom.desksPerColumn.forEach((count, columnIndex) => {
-      for (let pos = 0; pos < count; pos++) {
-        desks.push({ column: columnIndex, position: pos, studentIds: [] });
-      }
-    });
-    return desks;
-  };
-
-  const getSelectedClassroom = (): Classroom | null => {
-    return classrooms.find(c => c.id === selectedClassroomId) || null;
-  };
+  // Saved plan without students who left the journal; empty desks if none fits
+  const desks = useMemo(() => {
+    if (!selectedClassroom) return [];
+    const saved = arrangement.data?.desks;
+    if (!saved || !fitsClassroom(saved, selectedClassroom)) return createEmptyDesks(selectedClassroom);
+    const known = new Set(students.map(s => s.id));
+    return saved.map(d => ({ ...d, studentIds: d.studentIds.filter(id => known.has(id)) }));
+  }, [arrangement.data, selectedClassroom, students]);
 
   const handleClassroomChange = (classroomId: string) => {
     setSelectedClassroomId(classroomId);
   };
 
-  const handleGenerateSeating = () => {
-    const classroom = getSelectedClassroom();
+  const handleGenerateSeating = async () => {
+    const classroom = selectedClassroom;
     if (!classroom) return;
 
     // Растау перерассадки если ученики уже рассажены
@@ -160,7 +114,14 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, lessonId, cla
       seatingMode,
       seatingMode === 'pairs' ? conflicts : []
     );
-    setDesks(result.desks);
+
+    try {
+      await seatingArrangementService.save(journalId, classroom.id, result.desks);
+    } catch (error) {
+      console.error('Error saving seating:', error);
+      toast.error('Отырғызуды сақтау кезінде қате кетті');
+      return;
+    }
 
     if (seatingMode === 'pairs' && result.hasUnavoidableConflicts) {
       toast.error('Внимание: не удалось избежать всех конфликтов при рассадке', { duration: 4000 });
@@ -174,10 +135,15 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, lessonId, cla
     }
   };
 
-  const handleClearSeating = () => {
-    const emptyDesks = desks.map(d => ({ ...d, studentIds: [] }));
-    setDesks(emptyDesks);
-    toast.success('Орналасу очищена');
+  const handleClearSeating = async () => {
+    if (!selectedClassroom) return;
+    try {
+      await seatingArrangementService.clear(journalId, selectedClassroom.id);
+      toast.success('Орналасу очищена');
+    } catch (error) {
+      console.error('Error clearing seating:', error);
+      toast.error('Қате');
+    }
   };
 
   const handleCreateClassroom = async (name: string, columns: number, desksPerColumn: number[]) => {
@@ -186,12 +152,6 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, lessonId, cla
     try {
       const id = await classroomService.create(user.uid, name, columns, desksPerColumn);
       toast.success('Кабинет жасалды');
-
-      // Перезагрузить кабинеты
-      const classroomsData = await classroomService.getByTeacherId(user.uid);
-      setClassrooms(classroomsData);
-
-      // Таңдау новый кабинет
       setSelectedClassroomId(id);
     } catch (error) {
       console.error('Error creating classroom:', error);
@@ -201,23 +161,9 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, lessonId, cla
 
   const handleUpdateClassroom = async (id: string, name: string, columns: number, desksPerColumn: number[]) => {
     try {
+      // A changed layout also clears the seating plans drawn for it
       await classroomService.update(id, { name, columns, desksPerColumn });
       toast.success('Кабинет жаңарды');
-
-      // Перезагрузить кабинеты
-      if (!user) return;
-      const classroomsData = await classroomService.getByTeacherId(user.uid);
-      setClassrooms(classroomsData);
-
-      // Ысыру кэшированные парты для обновлённого кабинета (схема могла измениться)
-      const updatedClassroom = classroomsData.find(c => c.id === id);
-      if (updatedClassroom) {
-        const emptyDesks = createEmptyDesks(updatedClassroom);
-        setSavedState(prev => ({
-          ...prev,
-          desksMap: { ...(prev.desksMap ?? {}), [id]: emptyDesks },
-        }));
-      }
     } catch (error) {
       console.error('Error updating classroom:', error);
       toast.error('Қате жаңардыия кабинета');
@@ -225,27 +171,9 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, lessonId, cla
   };
 
   const handleDeleteClassroom = async (id: string) => {
-    if (!user) return;
-
     try {
       await classroomService.delete(id);
       toast.success('Кабинет жойылды');
-
-      // Перезагрузить кабинеты
-      const classroomsData = await classroomService.getByTeacherId(user.uid);
-      setClassrooms(classroomsData);
-
-      // Жою кэш парт удалённого кабинета
-      setSavedState(prev => {
-        const { [id]: _, ...restDesksMap } = prev.desksMap ?? {};
-        return {
-          ...prev,
-          desksMap: restDesksMap,
-          selectedClassroomId: selectedClassroomId === id
-            ? (classroomsData.length > 0 ? classroomsData[0].id : '')
-            : prev.selectedClassroomId,
-        };
-      });
     } catch (error) {
       console.error('Error deleting classroom:', error);
       toast.error('Қате жойылдыия кабинета');
@@ -259,8 +187,6 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, lessonId, cla
       </div>
     );
   }
-
-  const selectedClassroom = getSelectedClassroom();
 
   // Подсчет статистики
   const totalSeated = desks.reduce((sum, desk) => sum + desk.studentIds.length, 0);

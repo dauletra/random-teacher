@@ -2,98 +2,28 @@ import type { Classroom } from '../types/classroom.types';
 import {
   COLLECTIONS,
   createDocument,
-  getDocument,
-  getDocuments,
+  deleteRefsInOrder,
+  getDocRef,
   updateDocument,
-  deleteDocument,
-  where,
 } from '../utils/firestore';
-import { cache } from '../utils/cache';
+import { classroomSeatingRefs } from './cascade';
 
-const cacheKeys = {
-  classroom: (id: string) => `classroom:${id}`,
-  classrooms: (teacherId: string) => `classrooms:teacher:${teacherId}`,
-};
-
+/** Classrooms are read live with useClassrooms(). */
 export const classroomService = {
   async create(teacherId: string, name: string, columns: number, desksPerColumn: number[]): Promise<string> {
-    const classroomData = {
-      teacherId,
-      name,
-      columns,
-      desksPerColumn,
-    };
-
-    const id = await createDocument<Classroom>(COLLECTIONS.CLASSROOMS, classroomData);
-
-    // Invalidate cache
-    cache.invalidatePattern(`classrooms:teacher:${teacherId}`);
-
-    return id;
+    return await createDocument<Classroom>(COLLECTIONS.CLASSROOMS, { teacherId, name, columns, desksPerColumn });
   },
 
-  async getById(classroomId: string): Promise<Classroom | null> {
-    const cacheKey = cacheKeys.classroom(classroomId);
-
-    // Check cache first
-    if (cache.has(cacheKey)) {
-      return cache.get<Classroom>(cacheKey);
-    }
-
-    const classroom = await getDocument<Classroom>(COLLECTIONS.CLASSROOMS, classroomId);
-
-    if (classroom) {
-      cache.set(cacheKey, classroom);
-    }
-
-    return classroom;
-  },
-
-  async getByTeacherId(teacherId: string): Promise<Classroom[]> {
-    const cacheKey = cacheKeys.classrooms(teacherId);
-
-    // Check cache first
-    if (cache.has(cacheKey)) {
-      return cache.get<Classroom[]>(cacheKey) || [];
-    }
-
-    const classrooms = await getDocuments<Classroom>(
-      COLLECTIONS.CLASSROOMS,
-      where('teacherId', '==', teacherId)
-    );
-
-    // Cache individual classrooms and the list
-    classrooms.forEach(classroom => {
-      cache.set(cacheKeys.classroom(classroom.id), classroom);
-    });
-    cache.set(cacheKey, classrooms);
-
-    return classrooms;
-  },
-
+  /** A new layout makes saved seating plans of this classroom invalid, so they are cleared. */
   async update(classroomId: string, data: { name?: string; columns?: number; desksPerColumn?: number[] }): Promise<void> {
     await updateDocument<Classroom>(COLLECTIONS.CLASSROOMS, classroomId, data);
-
-    // Invalidate cache
-    cache.delete(cacheKeys.classroom(classroomId));
-
-    // Get classroom to invalidate teacher cache
-    const classroom = await getDocument<Classroom>(COLLECTIONS.CLASSROOMS, classroomId);
-    if (classroom) {
-      cache.invalidatePattern(`classrooms:teacher:${classroom.teacherId}`);
+    if (data.columns !== undefined || data.desksPerColumn !== undefined) {
+      await deleteRefsInOrder(await classroomSeatingRefs(classroomId));
     }
   },
 
   async delete(classroomId: string): Promise<void> {
-    // Get classroom to invalidate teacher cache
-    const classroom = await getDocument<Classroom>(COLLECTIONS.CLASSROOMS, classroomId);
-
-    await deleteDocument(COLLECTIONS.CLASSROOMS, classroomId);
-
-    // Invalidate cache
-    cache.delete(cacheKeys.classroom(classroomId));
-    if (classroom) {
-      cache.invalidatePattern(`classrooms:teacher:${classroom.teacherId}`);
-    }
+    const seating = await classroomSeatingRefs(classroomId);
+    await deleteRefsInOrder([...seating, getDocRef(COLLECTIONS.CLASSROOMS, classroomId)]);
   },
 };

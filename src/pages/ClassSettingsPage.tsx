@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useClass } from '../hooks/useClass';
 import { useClasses } from '../hooks/useClasses';
 import { useJournals } from '../hooks/useJournals';
 import { useStudents } from '../hooks/useStudents';
+import { useJournalMembers } from '../hooks/useJournalMembers';
 import { classService } from '../services/classService';
 import { journalService } from '../services/journalService';
 import { studentService } from '../services/studentService';
@@ -19,7 +20,6 @@ export const ClassSettingsPage = () => {
   const { journals, loading: journalsLoading, createJournal, deleteJournal } = useJournals(classId || '');
   const { students, loading: studentsLoading } = useStudents(classId || '');
   const [selectedJournalId, setSelectedJournalId] = useState<string | null>(null);
-  const [journalStudents, setJournalStudents] = useState<string[]>([]);
   const [newStudentName, setNewStudentName] = useState('');
   const [newJournalName, setNewJournalName] = useState('');
   const [showAddJournal, setShowAddJournal] = useState(false);
@@ -31,14 +31,8 @@ export const ClassSettingsPage = () => {
 
   const defaultJournal = journals.find(j => j.isDefault);
 
-  const loadJournalStudents = React.useCallback(async (journalId: string) => {
-    try {
-      const studentIds = await journalService.getStudentsByJournalId(journalId);
-      setJournalStudents(studentIds);
-    } catch (error) {
-      console.error('Error loading journal students:', error);
-    }
-  }, []);
+  // Live membership of the selected journal: updates itself after add/remove
+  const journalStudents = useJournalMembers(selectedJournalId);
 
   useEffect(() => {
     if (journals.length > 0 && !selectedJournalId) {
@@ -51,12 +45,6 @@ export const ClassSettingsPage = () => {
       }
     }
   }, [journals, selectedJournalId, defaultJournal, searchParams]);
-
-  useEffect(() => {
-    if (selectedJournalId) {
-      loadJournalStudents(selectedJournalId);
-    }
-  }, [selectedJournalId, loadJournalStudents]);
 
   useEffect(() => {
     if (classData) {
@@ -91,11 +79,9 @@ export const ClassSettingsPage = () => {
     try {
       if (journalStudents.includes(studentId)) {
         await journalService.removeStudent(selectedJournalId, studentId);
-        setJournalStudents(journalStudents.filter(id => id !== studentId));
         toast.success('Оқушы журналдан жойылды');
       } else {
         await journalService.addStudent(selectedJournalId, studentId);
-        setJournalStudents([...journalStudents, studentId]);
         toast.success('Оқушы журналға қосылды');
       }
     } catch (error) {

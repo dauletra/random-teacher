@@ -14,9 +14,14 @@ export const journalChildRefs = async (journalId: string): Promise<DocumentRefer
     getOwnedRefs(COLLECTIONS.GRADES, byJournal),
     getOwnedRefs(COLLECTIONS.LESSONS, byJournal),
     getOwnedRefs(COLLECTIONS.JOURNAL_STUDENTS, byJournal),
+    getOwnedRefs(COLLECTIONS.SEATING_ARRANGEMENTS, byJournal),
   ]);
   return groups.flat();
 };
+
+/** Seating plans drawn for a classroom (they no longer fit once its layout changes). */
+export const classroomSeatingRefs = (classroomId: string): Promise<DocumentReference[]> =>
+  getOwnedRefs(COLLECTIONS.SEATING_ARRANGEMENTS, where('classroomId', '==', classroomId));
 
 export const studentChildRefs = async (studentId: string): Promise<DocumentReference[]> => {
   const byStudent = where('studentId', '==', studentId);

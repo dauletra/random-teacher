@@ -6,14 +6,9 @@ import {
   currentUid,
   deleteRefsInOrder,
   getDocRef,
-  getDocument,
-  getDocuments,
-  ownedByMe,
   updateDocument,
-  where,
 } from '../utils/firestore';
 import { journalStudentId } from '../utils/ids';
-import { cache, cacheKeys } from '../utils/cache';
 import { studentChildRefs } from './cascade';
 import { conflictService } from './conflictService';
 
@@ -43,46 +38,11 @@ export const studentService = {
       });
     }
     await batch.commit();
-
-    cache.delete(cacheKeys.students(classId));
     return studentRef.id;
   },
 
-  async getById(studentId: string): Promise<Student | null> {
-    const cacheKey = cacheKeys.student(studentId);
-    const cached = cache.get<Student>(cacheKey);
-    if (cached) return cached;
-
-    const student = await getDocument<Student>(COLLECTIONS.STUDENTS, studentId);
-    if (student) cache.set(cacheKey, student);
-    return student;
-  },
-
-  async getByClassId(classId: string): Promise<Student[]> {
-    const cacheKey = cacheKeys.students(classId);
-    const cached = cache.get<Student[]>(cacheKey);
-    if (cached) return cached;
-
-    const students = await getDocuments<Student>(
-      COLLECTIONS.STUDENTS,
-      ownedByMe(),
-      where('classId', '==', classId)
-    );
-    cache.set(cacheKey, students);
-    return students;
-  },
-
-  async update(
-    studentId: string,
-    data: { firstName?: string; lastName?: string }
-  ): Promise<void> {
-    const existing = cache.get<Student>(cacheKeys.student(studentId));
+  async update(studentId: string, data: { firstName?: string; lastName?: string }): Promise<void> {
     await updateDocument<Student>(COLLECTIONS.STUDENTS, studentId, data);
-
-    cache.delete(cacheKeys.student(studentId));
-    if (existing?.classId) {
-      cache.delete(cacheKeys.students(existing.classId));
-    }
   },
 
   /**
@@ -93,10 +53,5 @@ export const studentService = {
     const children = await studentChildRefs(studentId);
     await conflictService.removeStudent(classId, studentId);
     await deleteRefsInOrder([...children, getDocRef(COLLECTIONS.STUDENTS, studentId)]);
-
-    cache.delete(cacheKeys.student(studentId));
-    cache.delete(cacheKeys.students(classId));
-    cache.invalidatePattern('attendance:');
-    cache.invalidatePattern('grades:');
   },
 };

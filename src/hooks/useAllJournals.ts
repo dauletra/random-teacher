@@ -1,44 +1,19 @@
-import { useState, useEffect } from 'react';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
-import { db } from '../config/firebase';
+import { useMemo } from 'react';
 import type { Journal } from '../types/journal.types';
 import { COLLECTIONS } from '../utils/firestore';
-import { useAuth } from './useAuth';
+import { useOwnedList } from './useLive';
 
-/**
- * All journals of the signed-in teacher, grouped by classId, in one live query.
- * Each snapshot rebuilds the map, so deleted journals disappear too.
- */
+/** All journals of the signed-in teacher, grouped by classId, in one live query. */
 export const useAllJournals = () => {
-  const { user } = useAuth();
-  const [journalsByClass, setJournalsByClass] = useState<Record<string, Journal[]>>({});
-  const [loading, setLoading] = useState(true);
+  const { data, loading } = useOwnedList<Journal>(COLLECTIONS.JOURNALS);
 
-  useEffect(() => {
-    if (!user) return;
-
-    const journalsQuery = query(
-      collection(db, COLLECTIONS.JOURNALS),
-      where('teacherId', '==', user.uid)
-    );
-
-    return onSnapshot(
-      journalsQuery,
-      (snapshot) => {
-        const grouped: Record<string, Journal[]> = {};
-        snapshot.docs.forEach(d => {
-          const journal = { id: d.id, ...d.data() } as Journal;
-          (grouped[journal.classId] ??= []).push(journal);
-        });
-        setJournalsByClass(grouped);
-        setLoading(false);
-      },
-      (err) => {
-        console.error('Error fetching journals:', err);
-        setLoading(false);
-      }
-    );
-  }, [user]);
+  const journalsByClass = useMemo(() => {
+    const grouped: Record<string, Journal[]> = {};
+    data.forEach(journal => {
+      (grouped[journal.classId] ??= []).push(journal);
+    });
+    return grouped;
+  }, [data]);
 
   return { journalsByClass, loading };
 };

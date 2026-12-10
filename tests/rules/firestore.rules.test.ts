@@ -55,6 +55,8 @@ const seed: Record<string, Record<string, unknown>> = {
   'conflicts/c2': { teacherId: 'bob', classId: 'c2', conflicts: [] },
   'classrooms/r1': { teacherId: 'alice', name: '101', columns: 3, desksPerColumn: [4, 4, 4] },
   'classrooms/r2': { teacherId: 'bob', name: '202', columns: 3, desksPerColumn: [4, 4, 4] },
+  'seatingArrangements/j1_r1': { teacherId: 'alice', journalId: 'j1', classroomId: 'r1', desks: [] },
+  'seatingArrangements/j2_r2': { teacherId: 'bob', journalId: 'j2', classroomId: 'r2', desks: [] },
 };
 
 const alice = (): Firestore => env.authenticatedContext('alice').firestore() as unknown as Firestore;
@@ -281,7 +283,7 @@ describe('cascade deletes', () => {
 
   it('collects children by journal and by student with the teacher filter', async () => {
     const db = alice();
-    for (const coll of ['attendance', 'grades', 'lessons', 'journalStudents']) {
+    for (const coll of ['attendance', 'grades', 'lessons', 'journalStudents', 'seatingArrangements']) {
       await assertSucceeds(getDocs(query(collection(db, coll), mine, where('journalId', '==', 'j1'))));
     }
     for (const coll of ['attendance', 'grades', 'journalStudents']) {
@@ -334,5 +336,33 @@ describe('classrooms', () => {
     await assertSucceeds(getDocs(query(collection(db, 'classrooms'), mine)));
     await assertFails(getDoc(doc(db, 'classrooms/r2')));
     await assertFails(getDocs(collection(db, 'classrooms')));
+  });
+});
+
+describe('seating arrangements (seatingArrangementService)', () => {
+  const desks = [{ column: 0, position: 0, studentIds: ['s1', 's3'] }, { column: 1, position: 0, studentIds: [] }];
+
+  it('owner reads, saves, overwrites and clears a plan', async () => {
+    const db = alice();
+    await assertSucceeds(getDoc(doc(db, 'seatingArrangements/j1_r1')));
+    await assertSucceeds(getDoc(doc(db, 'seatingArrangements/j1_r9')));
+    await assertSucceeds(setDoc(doc(db, 'seatingArrangements/j1_r1'), { teacherId: 'alice', journalId: 'j1', classroomId: 'r1', desks }));
+    await assertSucceeds(setDoc(doc(db, 'seatingArrangements/j1_r9'), { teacherId: 'alice', journalId: 'j1', classroomId: 'r9', desks }));
+    await assertSucceeds(deleteDoc(doc(db, 'seatingArrangements/j1_r1')));
+  });
+
+  it('finds plans of a classroom for cascades (classroomService)', async () => {
+    const db = alice();
+    await assertSucceeds(getDocs(query(collection(db, 'seatingArrangements'), mine, where('classroomId', '==', 'r1'))));
+    await assertFails(getDocs(query(collection(db, 'seatingArrangements'), where('classroomId', '==', 'r1'))));
+  });
+
+  it('rejects forged IDs, bad shapes and foreign plans', async () => {
+    const db = alice();
+    await assertFails(setDoc(doc(db, 'seatingArrangements/random'), { teacherId: 'alice', journalId: 'j1', classroomId: 'r1', desks }));
+    await assertFails(setDoc(doc(db, 'seatingArrangements/j1_r2'), { teacherId: 'alice', journalId: 'j1', classroomId: 'r2', desks: 'x' }));
+    await assertFails(getDoc(doc(db, 'seatingArrangements/j2_r2')));
+    await assertFails(setDoc(doc(db, 'seatingArrangements/j2_r2'), { teacherId: 'alice', journalId: 'j2', classroomId: 'r2', desks }));
+    await assertFails(deleteDoc(doc(db, 'seatingArrangements/j2_r2')));
   });
 });

@@ -1,18 +1,15 @@
 import { doc, Timestamp, writeBatch, type WriteBatch } from 'firebase/firestore';
-import type { Lesson, Attendance, Grade } from '../types/lesson.types';
+import type { Lesson, Grade } from '../types/lesson.types';
 import {
   COLLECTIONS,
   currentUid,
   deleteDocument,
   deleteRefsInOrder,
   getDocRef,
-  getDocuments,
-  ownedByMe,
-  where,
 } from '../utils/firestore';
 import { lessonIdFor, lessonRecordId, startOfLocalDay } from '../utils/ids';
+import { parseGradeInput } from '../utils/gradeInput';
 import { db } from '../config/firebase';
-import { cache, cacheKeys } from '../utils/cache';
 import { lessonChildRefs } from './cascade';
 
 /**
@@ -20,6 +17,7 @@ import { lessonChildRefs } from './cascade';
  * lesson is built locally (`lessonFor`) and written together with the first
  * attendance mark or grade, so merely opening a journal creates nothing.
  * All writes use deterministic IDs: no reads, no duplicates, offline-safe.
+ * Reads are live subscriptions (useJournalData), so writes need no extra upkeep.
  */
 
 /** Adds the lesson document to the batch (idempotent merge). */
@@ -39,10 +37,8 @@ const recordBase = (lesson: Lesson, studentId: string) => ({
   updatedAt: Timestamp.now(),
 });
 
-const invalidateLessonCache = (lessonId: string) => {
-  cache.delete(cacheKeys.attendance(lessonId));
-  cache.delete(cacheKeys.grades(lessonId));
-};
+/** What applying a typed grade did, for the message shown to the teacher. */
+export type GradeInputOutcome = 'saved' | 'removed' | 'absent' | 'unchanged' | 'invalid';
 
 export const lessonService = {
   /** The lesson for a journal on a given day; not saved until something is recorded. */
@@ -56,48 +52,10 @@ export const lessonService = {
     };
   },
 
-  /** Saved lessons of the journal, newest first. */
-  async getByJournalId(journalId: string): Promise<Lesson[]> {
-    const lessons = await getDocuments<Lesson>(
-      COLLECTIONS.LESSONS,
-      ownedByMe(),
-      where('journalId', '==', journalId)
-    );
-    // Sorted on the client: avoids a composite index for (teacherId, journalId, date)
-    return lessons.sort((a, b) => b.date.toMillis() - a.date.toMillis());
-  },
-
   /** Deletes the lesson with its attendance and grades. */
   async delete(lessonId: string): Promise<void> {
     const children = await lessonChildRefs(lessonId);
     await deleteRefsInOrder([...children, getDocRef(COLLECTIONS.LESSONS, lessonId)]);
-    invalidateLessonCache(lessonId);
-  },
-
-  async getAttendance(lessonId: string): Promise<Attendance[]> {
-    const cached = cache.get<Attendance[]>(cacheKeys.attendance(lessonId));
-    if (cached) return cached;
-
-    const result = await getDocuments<Attendance>(
-      COLLECTIONS.ATTENDANCE,
-      ownedByMe(),
-      where('lessonId', '==', lessonId)
-    );
-    cache.set(cacheKeys.attendance(lessonId), result);
-    return result;
-  },
-
-  async getGrades(lessonId: string): Promise<Grade[]> {
-    const cached = cache.get<Grade[]>(cacheKeys.grades(lessonId));
-    if (cached) return cached;
-
-    const result = await getDocuments<Grade>(
-      COLLECTIONS.GRADES,
-      ownedByMe(),
-      where('lessonId', '==', lessonId)
-    );
-    cache.set(cacheKeys.grades(lessonId), result);
-    return result;
   },
 
   async setAttendance(lesson: Lesson, studentId: string, isPresent: boolean): Promise<void> {
@@ -109,7 +67,6 @@ export const lessonService = {
       { merge: true }
     );
     await batch.commit();
-    invalidateLessonCache(lesson.id);
   },
 
   /** Saves the grade and marks the student present. Returns the stored grade. */
@@ -126,14 +83,12 @@ export const lessonService = {
     );
     batch.set(doc(db, COLLECTIONS.GRADES, id), record, { merge: true });
     await batch.commit();
-    invalidateLessonCache(lesson.id);
 
     return { id, ...record };
   },
 
   async removeGrade(lessonId: string, studentId: string): Promise<void> {
     await deleteDocument(COLLECTIONS.GRADES, lessonRecordId(lessonId, studentId));
-    invalidateLessonCache(lessonId);
   },
 
   /** Marks the student absent and removes their grade for this lesson. */
@@ -148,6 +103,35 @@ export const lessonService = {
     );
     batch.delete(doc(db, COLLECTIONS.GRADES, id));
     await batch.commit();
-    invalidateLessonCache(lesson.id);
+  },
+
+  /**
+   * Applies what was typed in a grade cell: a grade (also marks present),
+   * "н" (absent, grade removed) or empty (grade removed). Used by the sidebar,
+   * the mobile sheet and the grades table alike.
+   */
+  async applyGradeInput(
+    lesson: Lesson,
+    studentId: string,
+    input: string,
+    current: { grade?: number; isPresent?: boolean }
+  ): Promise<GradeInputOutcome> {
+    const parsed = parseGradeInput(input);
+    switch (parsed.kind) {
+      case 'invalid':
+        return 'invalid';
+      case 'empty':
+        if (current.grade === undefined) return 'unchanged';
+        await this.removeGrade(lesson.id, studentId);
+        return 'removed';
+      case 'absent':
+        if (current.isPresent === false && current.grade === undefined) return 'unchanged';
+        await this.markAbsent(lesson, studentId);
+        return 'absent';
+      case 'grade':
+        if (current.grade === parsed.grade && current.isPresent !== false) return 'unchanged';
+        await this.saveGrade(lesson, studentId, parsed.grade);
+        return 'saved';
+    }
   },
 };

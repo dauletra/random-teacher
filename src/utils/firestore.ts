@@ -14,6 +14,7 @@ import {
   QueryConstraint,
   writeBatch,
   type DocumentReference,
+  type FirestoreDataConverter,
 } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 
@@ -47,6 +48,30 @@ export const ownedByMe = (): QueryConstraint => where('teacherId', '==', current
 
 export const stripUndefined = <T extends object>(data: T): Partial<T> =>
   Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)) as Partial<T>;
+
+/**
+ * Typed converter: documents are read as `{ id, ...data }` and written without `id`
+ * and without undefined fields.
+ */
+const converterCache = new Map<string, FirestoreDataConverter<unknown>>();
+const typedConverter = <T extends { id: string }>(): FirestoreDataConverter<T> => ({
+  toFirestore: (value) => {
+    const data = { ...(value as Record<string, unknown>) };
+    delete data.id;
+    return stripUndefined(data);
+  },
+  fromFirestore: (snapshot, options) => ({ id: snapshot.id, ...snapshot.data(options) }) as T,
+});
+const converterFor = <T extends { id: string }>(name: string) => {
+  if (!converterCache.has(name)) converterCache.set(name, typedConverter<T>() as FirestoreDataConverter<unknown>);
+  return converterCache.get(name) as FirestoreDataConverter<T>;
+};
+
+export const typedCollection = <T extends { id: string }>(collectionName: string) =>
+  collection(db, collectionName).withConverter(converterFor<T>(collectionName));
+
+export const typedDoc = <T extends { id: string }>(collectionName: string, docId: string) =>
+  doc(db, collectionName, docId).withConverter(converterFor<T>(collectionName));
 
 // Get collection reference
 export const getCollectionRef = (collectionName: string) => {

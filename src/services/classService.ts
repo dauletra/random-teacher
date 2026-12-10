@@ -4,14 +4,11 @@ import type { Class } from '../types/class.types';
 import {
   COLLECTIONS,
   deleteRefsInOrder,
-  getDocument,
-  getDocuments,
   getOwnedRefs,
   getDocRef,
   updateDocument,
   where,
 } from '../utils/firestore';
-import { cache } from '../utils/cache';
 import { journalChildRefs } from './cascade';
 
 export const DEFAULT_JOURNAL_NAME = 'Жалпы журнал';
@@ -35,17 +32,6 @@ export const classService = {
     await batch.commit();
 
     return classRef.id;
-  },
-
-  async getById(classId: string): Promise<Class | null> {
-    return await getDocument<Class>(COLLECTIONS.CLASSES, classId);
-  },
-
-  async getByTeacherId(teacherId: string): Promise<Class[]> {
-    return await getDocuments<Class>(
-      COLLECTIONS.CLASSES,
-      where('teacherId', '==', teacherId)
-    );
   },
 
   async update(classId: string, data: { name?: string }): Promise<void> {
@@ -72,6 +58,5 @@ export const classService = {
       getDocRef(COLLECTIONS.CONFLICTS, classId),
       getDocRef(COLLECTIONS.CLASSES, classId),
     ]);
-    cache.clear();
   },
 };

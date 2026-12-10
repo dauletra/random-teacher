@@ -1,66 +1,63 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { saveToSession, loadFromSession } from '../utils/sessionStorage';
 
+type SetValue<T> = (value: T | ((prev: T) => T)) => void;
+
 /**
- * Хук для работы с sessionStorage, аналогичный useState
- * Сохраняет состояние в sessionStorage при размонтировании компонента
- * и с debounce при изменении (по умолчанию 500ms)
+ * useState backed by sessionStorage.
  *
- * @param key - ключ для хранения в sessionStorage
- * @param defaultValue - значение по умолчанию
- * @param debounceMs - задержка перед сохранением (для оптимизации частых изменений)
- * @returns [state, setState] - кортеж состояния и функции для его изменения
+ * The value always belongs to the current `key`: when the key changes (another
+ * lesson), the value of the new key is loaded, and the pending value of the old
+ * key is written under the old key, never under the new one.
+ * Writes are debounced and flushed on key change and on unmount.
+ *
+ * @param key - sessionStorage key
+ * @param defaultValue - value when nothing is stored for the key
+ * @param debounceMs - delay before writing to sessionStorage
  */
 export const useSessionState = <T>(
   key: string,
   defaultValue: T,
   debounceMs: number = 500
-): [T, (value: T | ((prev: T) => T)) => void] => {
-  // Загружаем начальное значение из sessionStorage или используем defaultValue
-  const [state, setState] = useState<T>(() => {
-    return loadFromSession(key, defaultValue);
-  });
+): [T, SetValue<T>] => {
+  const [entry, setEntry] = useState(() => ({ key, value: loadFromSession(key, defaultValue) }));
 
-  // Ref для актуального state (для сохранения при unmount без зависимостей)
-  const stateRef = useRef(state);
-  stateRef.current = state;
+  // Key changed: switch to the stored value of the new key (render-phase reset)
+  let current = entry;
+  if (entry.key !== key) {
+    current = { key, value: loadFromSession(key, defaultValue) };
+    setEntry(current);
+  }
 
-  // Ref для ключа
-  const keyRef = useRef(key);
-  keyRef.current = key;
+  const pendingRef = useRef<{ key: string; value: T } | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Ref для debounce таймера
-  const debounceTimerRef = useRef<number | null>(null);
-
-  // Сохранение с debounce при изменении state
-  useEffect(() => {
-    if (debounceMs > 0) {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
-      debounceTimerRef.current = setTimeout(() => {
-        saveToSession(keyRef.current, stateRef.current);
-        debounceTimerRef.current = null;
-      }, debounceMs);
+  const flush = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
     }
-    // НЕ сохраняем синхронно — только через debounce или при unmount
-  }, [state, debounceMs]);
-
-  // Cleanup: сохранить финальное состояние при размонтировании
-  useEffect(() => {
-    return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
-      // Гарантированно сохраняем при unmount
-      saveToSession(keyRef.current, stateRef.current);
-    };
-  }, []); // Пустые зависимости — только при unmount
-
-  // Обёртка для setState
-  const setStateWrapper = useCallback((value: T | ((prev: T) => T)) => {
-    setState(value);
+    if (pendingRef.current) {
+      saveToSession(pendingRef.current.key, pendingRef.current.value);
+      pendingRef.current = null;
+    }
   }, []);
 
-  return [state, setStateWrapper];
+  const setValue = useCallback<SetValue<T>>(
+    (value) => {
+      setEntry(prev => {
+        const next = typeof value === 'function' ? (value as (p: T) => T)(prev.value) : value;
+        pendingRef.current = { key: prev.key, value: next };
+        return { key: prev.key, value: next };
+      });
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(flush, debounceMs);
+    },
+    [debounceMs, flush]
+  );
+
+  // Write the old key's pending value when the key changes, and on unmount
+  useEffect(() => flush, [key, flush]);
+
+  return [current.value, setValue];
 };

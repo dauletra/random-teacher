@@ -1,76 +1,26 @@
-import { useState, useEffect } from 'react';
+import { useMemo } from 'react';
 import { journalService } from '../services/journalService';
 import type { Journal } from '../types/journal.types';
-import { currentUid } from '../utils/firestore';
+import { COLLECTIONS } from '../utils/firestore';
+import { useOwnedList } from './useLive';
 
+/** Live journals of a class; changes made anywhere appear without refetching. */
 export const useJournals = (classId: string | null) => {
-  const [journals, setJournals] = useState<Journal[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data, loading, error } = useOwnedList<Journal>(COLLECTIONS.JOURNALS, 'classId', classId ?? undefined);
 
-  useEffect(() => {
-    if (!classId) {
-      setJournals([]);
-      setLoading(false);
-      return;
-    }
-
-    const fetchJournals = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        const data = await journalService.getByClassId(classId);
-        setJournals(data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to fetch journals');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchJournals();
-  }, [classId]);
-
-  const createJournal = async (name: string, isDefault: boolean = false) => {
-    if (!classId) return;
-
-    try {
-      const id = await journalService.create(classId, name, isDefault);
-      const newJournal: Journal = { id, teacherId: currentUid(), classId, name, isDefault };
-      setJournals(prev => [...prev, newJournal]);
-      return id;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create journal');
-      throw err;
-    }
-  };
-
-  const updateJournal = async (journalId: string, name: string) => {
-    try {
-      await journalService.update(journalId, { name });
-      setJournals(prev => prev.map(j => j.id === journalId ? { ...j, name } : j));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update journal');
-      throw err;
-    }
-  };
-
-  const deleteJournal = async (journalId: string) => {
-    try {
-      await journalService.delete(journalId);
-      setJournals(prev => prev.filter(j => j.id !== journalId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete journal');
-      throw err;
-    }
-  };
+  // Default journal first, then by name
+  const journals = useMemo(
+    () => [...data].sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name, 'ru')),
+    [data]
+  );
 
   return {
     journals,
-    loading,
-    error,
-    createJournal,
-    updateJournal,
-    deleteJournal,
+    loading: Boolean(classId) && loading,
+    error: error?.message ?? null,
+    createJournal: (name: string, isDefault: boolean = false) =>
+      classId ? journalService.create(classId, name, isDefault) : Promise.resolve(undefined),
+    updateJournal: (journalId: string, name: string) => journalService.update(journalId, { name }),
+    deleteJournal: (journalId: string) => journalService.delete(journalId),
   };
 };

@@ -31,3 +31,5 @@ export const lessonRecordId = (lessonId: string, studentId: string): string =>
 
 export const journalStudentId = (journalId: string, studentId: string): string =>
   `${journalId}_${studentId}`;
+
+export const seatingId = (journalId: string, classroomId: string) => `${journalId}_${classroomId}`;
