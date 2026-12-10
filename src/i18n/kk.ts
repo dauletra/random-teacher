@@ -21,6 +21,7 @@ export const kk = {
 
   common: {
     confirm: 'Растау',
+    loading: 'Жүктелуде...',
     cancel: 'Болдырмау',
     back: 'Артқа',
     close: 'Жабу',

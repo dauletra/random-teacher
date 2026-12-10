@@ -17,6 +17,7 @@ import { COLLECTIONS } from '../../utils/firestore';
 import { seatingId } from '../../utils/ids';
 import { useConfirm } from '../../hooks/useConfirm';
 import { t } from '../../i18n';
+import { reportError } from '../../services/monitoring';
 
 const T = t.seating;
 
@@ -116,7 +117,7 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
 
     // Not awaited: the live plan shows at once, also offline
     seatingArrangementService.save(journalId, classroom.id, result.desks).catch((error) => {
-      console.error('Error saving seating:', error);
+      reportError(error, 'Error saving seating');
       toast.error(T.saveError);
     });
 
@@ -131,7 +132,7 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
   const handleClearSeating = () => {
     if (!selectedClassroom) return;
     seatingArrangementService.clear(journalId, selectedClassroom.id).catch((error) => {
-      console.error('Error clearing seating:', error);
+      reportError(error, 'Error clearing seating');
       toast.error(T.clearError);
     });
   };
@@ -141,7 +142,7 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
     const { id, saved } = classroomService.create(user.uid, name, columns, desksPerColumn);
     setSelectedClassroomId(id);
     saved.catch((error) => {
-      console.error('Error creating classroom:', error);
+      reportError(error, 'Error creating classroom');
       toast.error(t.classroom.createError);
     });
   };
@@ -149,14 +150,14 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
   const handleUpdateClassroom = (id: string, name: string, columns: number, desksPerColumn: number[]) => {
     // A changed layout also clears the seating plans drawn for it
     classroomService.update(id, { name, columns, desksPerColumn }).catch((error) => {
-      console.error('Error updating classroom:', error);
+      reportError(error, 'Error updating classroom');
       toast.error(t.classroom.updateError);
     });
   };
 
   const handleDeleteClassroom = (id: string) => {
     classroomService.delete(id).catch((error) => {
-      console.error('Error deleting classroom:', error);
+      reportError(error, 'Error deleting classroom');
       toast.error(t.classroom.deleteError);
     });
   };

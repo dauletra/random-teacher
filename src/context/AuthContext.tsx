@@ -12,6 +12,7 @@ import { auth } from '../config/firebase';
 import type { User, AuthContextType } from '../types/user.types';
 import toast from 'react-hot-toast';
 import { t } from '../i18n';
+import { reportError } from '../services/monitoring';
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -54,10 +55,10 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         await signInWithPopup(auth, new GoogleAuthProvider());
       }
     } catch (error) {
-      console.error('Error signing in with Google:', error);
       // Closing the Google popup is the teacher's choice, not an error
       const code = (error as { code?: string }).code;
       if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        reportError(error, 'Error signing in with Google');
         toast.error(t.login.signInError);
       }
     }
@@ -67,7 +68,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     try {
       await signOut(auth);
     } catch (error) {
-      console.error('Error signing out:', error);
+      reportError(error, 'Error signing out');
       toast.error(t.login.signOutError);
     }
   };

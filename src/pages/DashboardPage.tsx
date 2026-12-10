@@ -9,6 +9,7 @@ import { Modal } from '../components/common/Modal';
 import type { Class } from '../types/class.types';
 import toast from 'react-hot-toast';
 import { t } from '../i18n';
+import { reportError } from '../services/monitoring';
 
 const T = t.dashboard;
 
@@ -24,7 +25,7 @@ export const DashboardPage = () => {
     if (!user) return;
     setShowForm(false);
     classService.create(user.uid, name).catch((error) => {
-      console.error('Error creating class:', error);
+      reportError(error, 'Error creating class');
       toast.error(T.createError);
     });
   };
@@ -34,7 +35,7 @@ export const DashboardPage = () => {
     const classId = editingClass.id;
     setEditingClass(null);
     classService.update(classId, { name }).catch((error) => {
-      console.error('Error updating class:', error);
+      reportError(error, 'Error updating class');
       toast.error(T.updateError);
     });
   };

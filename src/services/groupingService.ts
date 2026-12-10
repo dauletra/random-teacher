@@ -1,6 +1,6 @@
 import type { Student } from '../types/student.types';
 import type { StudentConflict } from '../types/conflict.types';
-import { conflictService } from './conflictService';
+import { hasConflict } from '../utils/conflicts';
 import { t } from '../i18n';
 
 export interface GroupResult {
@@ -21,84 +21,78 @@ const shuffle = <T>(array: T[]): T[] => {
   return result;
 };
 
+/** Attempts before accepting a split that still has a conflict inside a group. */
+const MAX_ATTEMPTS = 30;
+
 /**
- * Улучшенный алгоритм деления на группы с учетом конфликтов
- * Использует balanced greedy подход для равномерного распределения
+ * One greedy pass: students in random order, each goes to the smallest group
+ * that has no conflict with them. No group grows past ceil(n / groups), so
+ * sizes differ by at most one and a pair never becomes a desk of three.
  */
-const divideIntoGroups = (
+const greedySplit = (
   studentsList: Student[],
   numGroups: number,
   conflictsList: StudentConflict[]
 ): GroupResult[] => {
-  // Создаем пустые группы
-  const resultGroups: GroupResult[] = Array.from({ length: numGroups }, (_, i) => ({
+  const groups: GroupResult[] = Array.from({ length: numGroups }, (_, i) => ({
     id: i + 1,
     name: t.groups.groupName(i + 1),
     studentIds: [],
   }));
+  const capacity = Math.ceil(studentsList.length / numGroups);
 
-  // Перемешиваем студентов для случайности
-  const shuffledStudents = shuffle(studentsList);
+  const smallest = (candidates: GroupResult[]) =>
+    candidates.reduce((min, g) => (g.studentIds.length < min.studentIds.length ? g : min));
 
-  // Вспомогательная функция: проверка конфликта между студентом и группой
-  const hasConflictWithGroup = (studentId: string, group: GroupResult): boolean => {
-    return group.studentIds.some(existingStudentId =>
-      conflictService.hasConflict(conflictsList, studentId, existingStudentId)
+  for (const student of shuffle(studentsList)) {
+    const open = groups.filter(g => g.studentIds.length < capacity);
+    const peaceful = open.filter(g =>
+      !g.studentIds.some(other => hasConflict(conflictsList, student.id, other))
     );
-  };
-
-  // Вспомогательная функция: найти лучшую группу для студента
-  const findBestGroup = (studentId: string): number => {
-    // Фаза 1: Найти все группы без конфликтов
-    const groupsWithoutConflicts: number[] = [];
-    for (let i = 0; i < numGroups; i++) {
-      if (!hasConflictWithGroup(studentId, resultGroups[i])) {
-        groupsWithoutConflicts.push(i);
-      }
-    }
-
-    // Если есть группы без конфликтов, выбрать самую маленькую
-    if (groupsWithoutConflicts.length > 0) {
-      return groupsWithoutConflicts.reduce((minIdx, idx) => {
-        return resultGroups[idx].studentIds.length < resultGroups[minIdx].studentIds.length
-          ? idx
-          : minIdx;
-      });
-    }
-
-    // Фаза 2: Все группы имеют конфликты - выбрать наименьшую группу
-    // (это крайний случай, который должен быть редким)
-    return resultGroups.reduce((minIdx, group, idx, arr) => {
-      return group.studentIds.length < arr[minIdx].studentIds.length ? idx : minIdx;
-    }, 0);
-  };
-
-  // Распределяем студентов по группам
-  for (const student of shuffledStudents) {
-    const bestGroupIndex = findBestGroup(student.id);
-    resultGroups[bestGroupIndex].studentIds.push(student.id);
+    smallest(peaceful.length > 0 ? peaceful : open).studentIds.push(student.id);
   }
 
-  return resultGroups;
+  return groups;
 };
 
 /**
  * Проверка на наличие неизбежных конфликтов в группах
  */
-const hasUnavoidableConflicts = (
+const hasConflictInside = (
   groups: GroupResult[],
   conflicts: StudentConflict[]
 ): boolean => {
   for (const group of groups) {
     for (let i = 0; i < group.studentIds.length; i++) {
       for (let j = i + 1; j < group.studentIds.length; j++) {
-        if (conflictService.hasConflict(conflicts, group.studentIds[i], group.studentIds[j])) {
+        if (hasConflict(conflicts, group.studentIds[i], group.studentIds[j])) {
           return true;
         }
       }
     }
   }
   return false;
+};
+
+/**
+ * Greedy splits depend on the order, so a conflict left by one shuffle is often
+ * avoidable with another. Retry a few times; report a conflict only if every
+ * attempt had one.
+ */
+const divideIntoGroups = (
+  studentsList: Student[],
+  numGroups: number,
+  conflictsList: StudentConflict[]
+): { groups: GroupResult[]; hasUnavoidableConflicts: boolean } => {
+  if (numGroups < 1 || studentsList.length === 0) {
+    return { groups: [], hasUnavoidableConflicts: false };
+  }
+  let groups = greedySplit(studentsList, numGroups, conflictsList);
+  const attempts = conflictsList.length > 0 ? MAX_ATTEMPTS : 1;
+  for (let i = 1; i < attempts && hasConflictInside(groups, conflictsList); i++) {
+    groups = greedySplit(studentsList, numGroups, conflictsList);
+  }
+  return { groups, hasUnavoidableConflicts: hasConflictInside(groups, conflictsList) };
 };
 
 export const groupingService = {
@@ -110,12 +104,7 @@ export const groupingService = {
     groupCount: number,
     conflicts: StudentConflict[] = []
   ): { groups: GroupResult[]; hasUnavoidableConflicts: boolean } {
-    const numGroups = Math.min(groupCount, students.length);
-    const groups = divideIntoGroups(students, numGroups, conflicts);
-    return {
-      groups,
-      hasUnavoidableConflicts: hasUnavoidableConflicts(groups, conflicts),
-    };
+    return divideIntoGroups(students, Math.min(groupCount, students.length), conflicts);
   },
 
   /**
@@ -126,12 +115,7 @@ export const groupingService = {
     groupSize: number,
     conflicts: StudentConflict[] = []
   ): { groups: GroupResult[]; hasUnavoidableConflicts: boolean } {
-    const numGroups = Math.max(1, Math.ceil(students.length / groupSize));
-    const groups = divideIntoGroups(students, numGroups, conflicts);
-    return {
-      groups,
-      hasUnavoidableConflicts: hasUnavoidableConflicts(groups, conflicts),
-    };
+    return divideIntoGroups(students, Math.max(1, Math.ceil(students.length / groupSize)), conflicts);
   },
 
   /**
@@ -143,14 +127,8 @@ export const groupingService = {
     conflicts: StudentConflict[] = []
   ): { pairs: string[][]; hasUnavoidableConflicts: boolean } {
     // Количество групп = количество пар = ceil(students / 2)
-    const numPairs = Math.ceil(students.length / 2);
-    const groups = divideIntoGroups(students, numPairs, conflicts);
-
-    const pairs = groups.map(g => g.studentIds);
-    return {
-      pairs,
-      hasUnavoidableConflicts: hasUnavoidableConflicts(groups, conflicts),
-    };
+    const { groups, hasUnavoidableConflicts } = divideIntoGroups(students, Math.ceil(students.length / 2), conflicts);
+    return { pairs: groups.map(g => g.studentIds), hasUnavoidableConflicts };
   },
 
   /**

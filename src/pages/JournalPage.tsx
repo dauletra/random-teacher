@@ -18,6 +18,7 @@ const T = t.journal;
 import { lessonRecordId } from '../utils/ids';
 import { EMPTY_RECORDS, gradeText, withLesson } from '../utils/journalRecords';
 import { useJournalData } from '../hooks/useJournalData';
+import { reportError } from '../services/monitoring';
 
 const isToday = (date: Timestamp): boolean => {
   const today = new Date();
@@ -108,7 +109,7 @@ export const JournalPage = () => {
     try {
       await lessonService.delete(currentLesson.id);
     } catch (error) {
-      console.error('Error deleting lesson:', error);
+      reportError(error, 'Error deleting lesson');
       toast.error(T.lessonDeleteError);
     }
   };
@@ -118,7 +119,7 @@ export const JournalPage = () => {
     if (!currentLesson) return;
     const newStatus = !(attendance.get(studentId) ?? true);
     lessonService.setAttendance(currentLesson, studentId, newStatus).catch((error) => {
-      console.error('Error updating attendance:', error);
+      reportError(error, 'Error updating attendance');
       toast.error(T.attendanceError);
     });
   };

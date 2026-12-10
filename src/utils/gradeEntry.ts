@@ -4,9 +4,10 @@ import { lessonService } from '../services/lessonService';
 import { showUndoToast } from '../components/common/undoToast';
 import { planGradeChange, type GradeCell } from './gradeInput';
 import { t } from '../i18n';
+import { reportError } from '../services/monitoring';
 
 const showSaveError = (error: unknown) => {
-  console.error('Error saving grade:', error);
+  reportError(error, 'Error saving grade');
   toast.error(t.grades.saveError);
 };
 

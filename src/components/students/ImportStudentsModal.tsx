@@ -4,6 +4,7 @@ import { Modal } from '../common/Modal';
 import { t } from '../../i18n';
 import { parseStudentList, type StudentName } from '../../utils/studentNames';
 import { studentService } from '../../services/studentService';
+import { reportError } from '../../services/monitoring';
 
 interface ImportStudentsModalProps {
   isOpen: boolean;
@@ -35,7 +36,7 @@ export const ImportStudentsModal: React.FC<ImportStudentsModalProps> = ({
   const handleImport = () => {
     if (count === 0) return;
     studentService.createMany(classId, parsed.students, defaultJournalId).catch((error) => {
-      console.error('Error importing students:', error);
+      reportError(error, 'Error importing students');
       toast.error(t.classSettings.importError);
     });
     toast.success(t.classSettings.imported(count));

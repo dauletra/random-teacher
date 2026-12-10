@@ -1,6 +1,7 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { t } from '../../i18n';
+import { reportError } from '../../services/monitoring';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -24,8 +25,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    // Single reporting point: plug an error tracker in here (audit plan, stage 4).
-    console.error('Unhandled render error:', error, info.componentStack);
+    reportError(error, 'Unhandled render error');
+    if (info.componentStack) console.error(info.componentStack);
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps) {

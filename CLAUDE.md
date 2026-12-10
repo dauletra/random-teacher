@@ -51,7 +51,7 @@ npm run build
 # Предпросмотр production build
 npm preview
 
-# Линтинг кода
+# Линтинг кода (ни одной ошибки и ни одного предупреждения, так же в CI)
 npm run lint
 
 # Юнит-тесты (Vitest)
@@ -63,7 +63,16 @@ npm run test:rules
 # Приложение на локальных эмуляторах (без продакшена)
 npm run emulators        # Auth + Firestore эмуляторы
 npm run dev:emulator     # приложение в режиме emulator; вход: /login?as=<имя учителя>
+# Порты 8080/9099 заняты другим проектом: свои порты в firebase-конфиге эмуляторов
+# и VITE_FIRESTORE_EMULATOR_PORT / VITE_AUTH_EMULATOR_PORT в .env.emulator.local
 ```
+
+### Качество и эксплуатация
+- CI: `.github/workflows/ci.yml` — lint, `tsc -b`, `npm test`, сборка и тесты правил в эмуляторе на каждый PR и push в `main`.
+- Тесты рядом с кодом (`*.test.ts`): чистые функции, алгоритмы групп и рассадки (случайные — проверяются инварианты на сотнях прогонов), хуки через `@testing-library/react` (`// @vitest-environment jsdom` в начале файла).
+- Ошибки — только через `reportError(error, 'контекст')` из `src/services/monitoring.ts`, не `console.error`. Sentry подключается при `VITE_SENTRY_DSN`; хлебные крошки выключены, чтобы имена учеников не уходили наружу.
+- App Check (`VITE_APPCHECK_SITE_KEY`), бэкапы, бюджет, деплой и откат — `docs/operations.md`.
+- Страницы грузятся лениво (`React.lazy` в `App.tsx`), библиотеки — отдельными чанками `react`, `firebase`, `vendor` (`vite.config.ts`).
 
 ### Модель данных и правила
 - Каждый документ хранит `teacherId` владельца. Правила (`firestore.rules`) проверяют только его: `list` разрешён лишь запросам с `where('teacherId', '==', uid)` (хелпер `ownedByMe()` в `src/utils/firestore.ts`), поэтому **каждый новый запрос обязан содержать этот фильтр**. Сначала добавь его в `tests/rules/firestore.rules.test.ts`.
@@ -77,6 +86,7 @@ npm run dev:emulator     # приложение в режиме emulator; вхо
 Проект использует Firebase для бэкенда. Настройки находятся в `.env` файле (см. `.env.example`):
 
 - **Firebase**: см. Firebase Console
+- **Мониторинг и App Check** (необязательно): `VITE_SENTRY_DSN`, `VITE_APP_RELEASE`, `VITE_APPCHECK_SITE_KEY`
 
 ## Основные возможности
 

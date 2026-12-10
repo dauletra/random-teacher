@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { onSnapshot, query, where } from 'firebase/firestore';
 import { typedCollection, typedDoc } from '../utils/firestore';
 import { useAuth } from './useAuth';
+import { reportError } from '../services/monitoring';
 
 /**
  * Live Firestore reads. Firestore's own persistent cache (IndexedDB) serves repeat
@@ -45,7 +46,7 @@ export const useOwnedList = <T extends { id: string }>(
       query(typedCollection<T>(collectionName), ...constraints),
       snapshot => setState({ key: subscriptionKey, data: snapshot.docs.map(d => d.data()), error: null }),
       error => {
-        console.error(`Error loading ${collectionName}:`, error);
+        reportError(error, `Error loading ${collectionName}`);
         setState({ key: subscriptionKey, data: EMPTY, error });
       }
     );
@@ -101,7 +102,9 @@ export const useLiveDoc = <T extends { id: string }>(collectionName: string, doc
         }
       },
       error => {
-        console.error(`Error loading ${collectionName}/${docId}:`, error);
+        // A deleted or foreign document is denied by the rules: expected, not a bug
+        if (error.code === 'permission-denied') console.warn(`No access to ${collectionName}/${docId}`);
+        else reportError(error, `Error loading ${collectionName}/${docId}`);
         // Rules deny reading other teachers' documents: for the user that is "not found"
         setState({
           key: subscriptionKey,

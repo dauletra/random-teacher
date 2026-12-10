@@ -1,12 +1,17 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
 import type { Student } from '../../types/student.types';
 import { useTabState, type RandomizerTabState } from '../../hooks/useTabState';
 import { usePresentStudents } from '../../hooks/usePresentStudents';
 import { sleep } from '../../utils/async';
 import { t } from '../../i18n';
+import { reportError } from '../../services/monitoring';
 
 const T = t.randomizer;
+
+const SPIN_STEP_MS = 120;
+const WINNER_PAUSE_MS = 1000;
+const ANIMATION_CANCELLED = new Error('Randomizer animation cancelled');
 
 interface RandomizerTabProps {
   journalId: string;
@@ -30,23 +35,41 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
     }
   );
 
-  // Локальное состояние для UI (не сохраняется)
+  // Local UI state (not persisted)
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const [, setAnimationStage] = useState<'idle' | 'first' | 'pause' | 'second' | 'complete'>('idle');
 
-  // Хуки
+  // A pick lasts a few seconds. When the tab unmounts (another lesson or
+  // journal) the animation stops instead of finishing into stale state.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const step = async (ms: number) => {
+    await sleep(ms);
+    if (!mountedRef.current) throw ANIMATION_CANCELLED;
+  };
+
   const presentStudents = usePresentStudents(students, attendance);
 
-  // Вспомогательные функции для работы с сохраненным состоянием
   const mode = savedState.mode;
   const setMode = (newMode: 'one' | 'two') => {
     setSavedState(prev => ({ ...prev, mode: newMode }));
   };
 
   const removeAfterPick = savedState.removeAfterPick;
+  // Turning "do not repeat" on also retires the students picked right now
   const setRemoveAfterPick = (value: boolean) => {
-    setSavedState(prev => ({ ...prev, removeAfterPick: value }));
+    setSavedState(prev => ({
+      ...prev,
+      removeAfterPick: value,
+      pickedStudents: value
+        ? [...new Set([...prev.pickedStudents, ...prev.selectedStudents])]
+        : prev.pickedStudents,
+    }));
   };
 
   const excludedStudents = useMemo(() => new Set(savedState.excludedStudents), [savedState.excludedStudents]);
@@ -67,132 +90,51 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
     setSavedState(prev => ({ ...prev, selectedStudents: newStudents.map(s => s.id) }));
   };
 
-  // Apply "removeAfterPick" to currently selected students when checkbox is toggled on
-  useEffect(() => {
-    if (removeAfterPick && selectedStudents.length > 0) {
-      const newPicked = new Set(pickedStudents);
-      selectedStudents.forEach(s => newPicked.add(s.id));
-      setPickedStudents(newPicked);
-    }
-  }, [removeAfterPick]);
+  // Students the next pick can land on
+  const availableStudents = useMemo(
+    () => presentStudents.filter(student =>
+      !excludedStudents.has(student.id) && (!removeAfterPick || !pickedStudents.has(student.id))
+    ),
+    [presentStudents, excludedStudents, pickedStudents, removeAfterPick],
+  );
 
-  // Get list of available students for randomization
-  const getAvailableStudents = (): Student[] => {
-    return presentStudents.filter(student => {
-      const isNotExcluded = !excludedStudents.has(student.id);
-      const isNotPicked = !removeAfterPick || !pickedStudents.has(student.id);
-      return isNotExcluded && isNotPicked;
-    });
+  // Flicker through the pool, then hold on the winner for a moment
+  const spin = async (pool: Student[], iterations: number): Promise<Student> => {
+    for (let i = 0; i < iterations; i++) {
+      setHighlightedId(pool[Math.floor(Math.random() * pool.length)].id);
+      await step(SPIN_STEP_MS);
+    }
+    const winner = pool[Math.floor(Math.random() * pool.length)];
+    setHighlightedId(winner.id);
+    await step(WINNER_PAUSE_MS);
+    return winner;
   };
 
-  const availableStudents = useMemo(() => getAvailableStudents(), [
-    presentStudents,
-    excludedStudents,
-    pickedStudents,
-    removeAfterPick,
-  ]);
-
-  const runSingleAnimation = async () => {
-    const available = getAvailableStudents();
-    setAnimationStage('first');
-
-    // Constant medium speed animation: ~2 seconds total
-    const animationSpeed = 120; // ms - medium constant speed
-    const totalIterations = 20; // 20 * 100ms = 2000ms
-
-    for (let i = 0; i < totalIterations; i++) {
-      // Random student from available pool
-      const randomIndex = Math.floor(Math.random() * available.length);
-      setHighlightedId(available[randomIndex].id);
-      await sleep(animationSpeed);
-    }
-
-    // Final selection - pick winner
-    const randomIndex = Math.floor(Math.random() * available.length);
-    const selected = available[randomIndex];
-
-    // Show highlighted card first (dramatic pause)
-    setHighlightedId(selected.id);
-    setAnimationStage('complete');
-
-    await sleep(1000);
-
-    // Now show result in green area
-    setSelectedStudents([selected]);
+  const finishPick = (picked: Student[]) => {
+    setSelectedStudents(picked);
     setHighlightedId(null);
     setIsAnimating(false);
-
     if (removeAfterPick) {
-      const newPicked = new Set(pickedStudents);
-      newPicked.add(selected.id);
-      setPickedStudents(newPicked);
+      setPickedStudents(new Set([...pickedStudents, ...picked.map(s => s.id)]));
     }
   };
 
-  const runDoubleAnimation = async () => {
-    const available = getAvailableStudents();
-    setAnimationStage('first');
+  const runSingleAnimation = async (pool: Student[]) => {
+    const selected = await spin(pool, 20);
+    finishPick([selected]);
+  };
 
-    // Constant medium speed for both selections
-    const animationSpeed = 120; // ms - constant medium speed
-    const iterations = 15; // 15 * 120ms = 1800ms per student
-
-    // Select first student
-    for (let i = 0; i < iterations; i++) {
-      const randomIndex = Math.floor(Math.random() * available.length);
-      setHighlightedId(available[randomIndex].id);
-      await sleep(animationSpeed);
-    }
-
-    const firstRandomIndex = Math.floor(Math.random() * available.length);
-    const firstSelected = available[firstRandomIndex];
-
-    // Show highlighted card first (dramatic pause)
-    setHighlightedId(firstSelected.id);
-    setAnimationStage('pause');
-
-    await sleep(1000);
-
-    // Now show first result in green area
-    setSelectedStudents([firstSelected]);
+  const runDoubleAnimation = async (pool: Student[]) => {
+    const first = await spin(pool, 15);
+    setSelectedStudents([first]);
     setHighlightedId(null);
-
-    await sleep(500);
-
-    // Select second student
-    setAnimationStage('second');
-    const remaining = available.filter(s => s.id !== firstSelected.id);
-
-    for (let i = 0; i < iterations; i++) {
-      const randomIndex = Math.floor(Math.random() * remaining.length);
-      setHighlightedId(remaining[randomIndex].id);
-      await sleep(animationSpeed);
-    }
-
-    const secondRandomIndex = Math.floor(Math.random() * remaining.length);
-    const secondSelected = remaining[secondRandomIndex];
-
-    // Show highlighted card first (dramatic pause)
-    setHighlightedId(secondSelected.id);
-    setAnimationStage('complete');
-
-    await sleep(1000);
-
-    // Now show both results in green area
-    setSelectedStudents([firstSelected, secondSelected]);
-    setHighlightedId(null);
-    setIsAnimating(false);
-
-    if (removeAfterPick) {
-      const newPicked = new Set(pickedStudents);
-      newPicked.add(firstSelected.id);
-      newPicked.add(secondSelected.id);
-      setPickedStudents(newPicked);
-    }
+    await step(500);
+    const second = await spin(pool.filter(s => s.id !== first.id), 15);
+    finishPick([first, second]);
   };
 
   const handleRandomPick = () => {
-    const available = getAvailableStudents();
+    const available = availableStudents;
 
     if (available.length === 0) {
       toast.error(T.noneLeft);
@@ -206,13 +148,11 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
 
     setIsAnimating(true);
     setSelectedStudents([]);
-    setAnimationStage('idle');
 
-    if (mode === 'one') {
-      runSingleAnimation();
-    } else {
-      runDoubleAnimation();
-    }
+    const run = mode === 'one' ? runSingleAnimation(available) : runDoubleAnimation(available);
+    run.catch(error => {
+      if (error !== ANIMATION_CANCELLED) reportError(error, 'Randomizer animation failed');
+    });
   };
 
   const toggleExcluded = (studentId: string) => {

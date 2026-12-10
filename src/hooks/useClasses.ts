@@ -5,6 +5,7 @@ import type { Class } from '../types/class.types';
 import { useAuth } from './useAuth';
 import { COLLECTIONS } from '../utils/firestore';
 import { t } from '../i18n';
+import { reportError } from '../services/monitoring';
 
 export const useClasses = () => {
   const { user } = useAuth();
@@ -41,7 +42,7 @@ export const useClasses = () => {
         setLoading(false);
       },
       (err) => {
-        console.error('Error fetching classes:', err);
+        reportError(err, 'Error fetching classes');
         setError(t.loadErrors.classesLoad);
         setLoading(false);
       }

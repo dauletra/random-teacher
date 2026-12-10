@@ -4,6 +4,7 @@ import { conflictService } from '../../services/conflictService';
 import type { Student } from '../../types/student.types';
 import type { StudentConflict } from '../../types/conflict.types';
 import { t } from '../../i18n';
+import { reportError } from '../../services/monitoring';
 
 const T = t.conflicts;
 
@@ -47,7 +48,7 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
       setSelectedStudent1('');
       setSelectedStudent2('');
     } catch (error) {
-      console.error('Error adding conflict:', error);
+      reportError(error, 'Error adding conflict');
       toast.error(T.addError);
     } finally {
       setLoading(false);
@@ -58,7 +59,7 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
     try {
       await conflictService.removeConflict(classId, studentId1, studentId2);
     } catch (error) {
-      console.error('Error removing conflict:', error);
+      reportError(error, 'Error removing conflict');
       toast.error(T.removeError);
     }
   };

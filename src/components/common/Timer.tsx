@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { t } from '../../i18n';
 
@@ -13,61 +13,59 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
   const [mode, setMode] = useState<'collapsed' | 'setup' | 'running' | 'paused' | 'completed'>('collapsed');
   const [minutes, setMinutes] = useState<number>(5);
   const [seconds, setSeconds] = useState<number>(0);
-  const [timeLeft, setTimeLeft] = useState<number>(0);
-  const intervalRef = useRef<number | null>(null);
+  // Remaining time is computed from a deadline, so it stays exact when the
+  // browser throttles timers in a background tab
+  const [endAt, setEndAt] = useState<number | null>(null);
+  const [remainingMs, setRemainingMs] = useState(0);
+  const timeLeft = Math.ceil(remainingMs / 1000);
 
   useEffect(() => {
     onModeChange?.(mode);
   }, [mode, onModeChange]);
 
   useEffect(() => {
-    if (mode === 'running' && timeLeft > 0) {
-      intervalRef.current = setInterval(() => {
-        setTimeLeft(prev => {
-          if (prev <= 1) {
-            setMode('completed');
-            if (intervalRef.current) clearInterval(intervalRef.current);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-
-      return () => {
-        if (intervalRef.current) clearInterval(intervalRef.current);
-      };
-    }
-  }, [mode, timeLeft]);
+    if (mode !== 'running' || endAt === null) return;
+    const tick = () => {
+      const left = Math.max(0, endAt - Date.now());
+      setRemainingMs(left);
+      if (left === 0) setMode('completed');
+    };
+    const id = window.setInterval(tick, 250);
+    return () => window.clearInterval(id);
+  }, [mode, endAt]);
 
   const handleStart = () => {
-    const totalSeconds = minutes * 60 + seconds;
-    if (totalSeconds === 0) {
+    const totalMs = (minutes * 60 + seconds) * 1000;
+    if (totalMs === 0) {
       toast.error(T.setPositive);
       return;
     }
-    setTimeLeft(totalSeconds);
+    setRemainingMs(totalMs);
+    setEndAt(Date.now() + totalMs);
     setMode('running');
   };
 
   const handlePause = () => {
+    if (endAt !== null) setRemainingMs(Math.max(0, endAt - Date.now()));
+    setEndAt(null);
     setMode('paused');
-    if (intervalRef.current) clearInterval(intervalRef.current);
   };
 
   const handleResume = () => {
+    setEndAt(Date.now() + remainingMs);
     setMode('running');
   };
 
   const handleReset = () => {
     setMode('setup');
-    setTimeLeft(0);
-    if (intervalRef.current) clearInterval(intervalRef.current);
+    setEndAt(null);
+    setRemainingMs(0);
   };
 
   const handleClose = () => {
     setMode('collapsed');
-    setTimeLeft(0);
-    if (intervalRef.current) clearInterval(intervalRef.current);
+    setEndAt(null);
+    setRemainingMs(0);
   };
 
   const formatTime = (totalSeconds: number): string => {

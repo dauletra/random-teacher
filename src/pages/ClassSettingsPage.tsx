@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useClass } from '../hooks/useClass';
 import { useClasses } from '../hooks/useClasses';
@@ -14,6 +14,7 @@ import { useConfirm } from '../hooks/useConfirm';
 import { parseFullName } from '../utils/studentNames';
 import { t } from '../i18n';
 import toast from 'react-hot-toast';
+import { reportError } from '../services/monitoring';
 
 const T = t.classSettings;
 
@@ -26,7 +27,7 @@ export const ClassSettingsPage = () => {
   const { classData, loading: classLoading } = useClass(classId || '');
   const { journals, loading: journalsLoading, createJournal, deleteJournal } = useJournals(classId || '');
   const { students, loading: studentsLoading } = useStudents(classId || '');
-  const [selectedJournalId, setSelectedJournalId] = useState<string | null>(null);
+  const [pickedJournalId, setSelectedJournalId] = useState<string | null>(null);
   const [newStudentName, setNewStudentName] = useState('');
   const [newJournalName, setNewJournalName] = useState('');
   const [showAddJournal, setShowAddJournal] = useState(false);
@@ -39,26 +40,15 @@ export const ClassSettingsPage = () => {
 
   const defaultJournal = journals.find(j => j.isDefault);
 
+  // Derived, not synced in an effect: the picked journal while it exists,
+  // otherwise the one from ?journal=, otherwise the default one
+  const journalFromQuery = searchParams.get('journal');
+  const selectedJournalId =
+    [pickedJournalId, journalFromQuery].find(id => id && journals.some(j => j.id === id))
+    ?? defaultJournal?.id ?? journals[0]?.id ?? null;
+
   // Live membership of the selected journal: updates itself after add/remove
   const journalStudents = useJournalMembers(selectedJournalId);
-
-  useEffect(() => {
-    if (journals.length > 0 && !selectedJournalId) {
-      const journalFromQuery = searchParams.get('journal');
-
-      if (journalFromQuery && journals.some(j => j.id === journalFromQuery)) {
-        setSelectedJournalId(journalFromQuery);
-      } else {
-        setSelectedJournalId(defaultJournal?.id || journals[0].id);
-      }
-    }
-  }, [journals, selectedJournalId, defaultJournal, searchParams]);
-
-  useEffect(() => {
-    if (classData) {
-      setEditedClassName(classData.name);
-    }
-  }, [classData]);
 
   const handleAddStudent = async () => {
     if (!classId || !newStudentName.trim()) return;
@@ -75,7 +65,7 @@ export const ClassSettingsPage = () => {
       // Student and default-journal membership are written in one batch
       await studentService.create(classId, name.firstName, name.lastName, defaultJournal?.id);
     } catch (error) {
-      console.error('Error adding student:', error);
+      reportError(error, 'Error adding student');
       toast.error(T.studentAddError);
     }
   };
@@ -90,7 +80,7 @@ export const ClassSettingsPage = () => {
         await journalService.addStudent(selectedJournalId, studentId);
       }
     } catch (error) {
-      console.error('Error toggling student:', error);
+      reportError(error, 'Error toggling student');
       toast.error(T.membershipError);
     }
   };
@@ -103,7 +93,7 @@ export const ClassSettingsPage = () => {
       setNewJournalName('');
       setShowAddJournal(false);
     } catch (error) {
-      console.error('Error creating journal:', error);
+      reportError(error, 'Error creating journal');
       toast.error(T.journalCreateError);
     }
   };
@@ -123,11 +113,11 @@ export const ClassSettingsPage = () => {
 
     try {
       if (selectedJournalId === journalId) {
-        setSelectedJournalId(defaultJournal?.id || null);
+        setSelectedJournalId(null);
       }
       await deleteJournal(journalId);
     } catch (error) {
-      console.error('Error deleting journal:', error);
+      reportError(error, 'Error deleting journal');
       toast.error(T.journalDeleteError);
     }
   };
@@ -139,7 +129,7 @@ export const ClassSettingsPage = () => {
       setIsEditingClassName(false);
       await classService.update(classId, { name: editedClassName.trim() });
     } catch (error) {
-      console.error('Error updating class name:', error);
+      reportError(error, 'Error updating class name');
       toast.error(T.renameError);
     }
   };
@@ -164,7 +154,7 @@ export const ClassSettingsPage = () => {
     try {
       await studentService.update(studentId, name);
     } catch (error) {
-      console.error('Error updating student:', error);
+      reportError(error, 'Error updating student');
       toast.error(T.studentUpdateError);
     }
   };
@@ -183,7 +173,7 @@ export const ClassSettingsPage = () => {
     try {
       await studentService.delete(studentId, classId);
     } catch (error) {
-      console.error('Error deleting student:', error);
+      reportError(error, 'Error deleting student');
       toast.error(T.studentDeleteError);
     }
   };
@@ -202,7 +192,7 @@ export const ClassSettingsPage = () => {
       await classService.delete(classId);
       navigate('/dashboard');
     } catch (error) {
-      console.error('Error deleting class:', error);
+      reportError(error, 'Error deleting class');
       toast.error(T.classDeleteError);
     }
   };
@@ -288,7 +278,10 @@ export const ClassSettingsPage = () => {
               <>
                 <h1 className="text-3xl font-bold text-gray-900">{classData?.name}</h1>
                 <button
-                  onClick={() => setIsEditingClassName(true)}
+                  onClick={() => {
+                    setEditedClassName(classData?.name || '');
+                    setIsEditingClassName(true);
+                  }}
                   className="text-gray-400 hover:text-indigo-600 p-2 min-w-11 min-h-11 flex items-center justify-center"
                   title={T.rename}
                   aria-label={T.rename}

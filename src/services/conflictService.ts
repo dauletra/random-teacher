@@ -10,12 +10,12 @@ import {
 } from 'firebase/firestore';
 import type { ClassConflicts, StudentConflict } from '../types/conflict.types';
 import { COLLECTIONS, currentUid } from '../utils/firestore';
+import { hasConflict, normalizePair } from '../utils/conflicts';
+import { reportError } from './monitoring';
 
 const conflictsRef = (classId: string) => doc(db, COLLECTIONS.CONFLICTS, classId);
 
-/** Stores a pair in one canonical order so A–B and B–A are the same array element. */
-export const normalizePair = (a: string, b: string): StudentConflict =>
-  a < b ? { studentId1: a, studentId2: b } : { studentId1: b, studentId2: a };
+export { normalizePair } from '../utils/conflicts';
 
 class ConflictService {
   async getByClassId(classId: string): Promise<StudentConflict[]> {
@@ -70,17 +70,14 @@ class ConflictService {
         callback(docSnap.exists() ? (docSnap.data() as ClassConflicts).conflicts || [] : []);
       },
       (error) => {
-        console.error('Error subscribing to conflicts:', error);
+        reportError(error, 'Error subscribing to conflicts');
         callback([]);
       }
     );
   }
 
   hasConflict(conflicts: StudentConflict[], studentId1: string, studentId2: string): boolean {
-    return conflicts.some(c =>
-      (c.studentId1 === studentId1 && c.studentId2 === studentId2) ||
-      (c.studentId1 === studentId2 && c.studentId2 === studentId1)
-    );
+    return hasConflict(conflicts, studentId1, studentId2);
   }
 }
 
