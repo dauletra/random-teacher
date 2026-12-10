@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { lessonService } from '../../services/lessonService';
 import { Timestamp } from 'firebase/firestore';
-import toast from 'react-hot-toast';
 import type { Student } from '../../types/student.types';
 import type { Lesson } from '../../types/lesson.types';
 import { ABSENT_MARK, sanitizeGradeInput } from '../../utils/gradeInput';
-import { notifyGradeOutcome } from '../../utils/gradeMessages';
+import { commitGradeInput } from '../../utils/gradeEntry';
+import { t } from '../../i18n';
+
+const T = t.grades;
 import { EMPTY_RECORDS, type LessonRecords } from '../../utils/journalRecords';
 
 interface GradesTabProps {
@@ -59,9 +60,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
     return date.toDate().getDate().toString();
   };
 
-  const formatMonthYear = (date: Date): string => {
-    return date.toLocaleDateString('kk-KZ', { month: 'long', year: 'numeric' });
-  };
+  const formatMonthYear = (date: Date): string => t.dates.monthYear(date);
 
   const getMonthGroups = (): MonthGroup[] => {
     const groups: MonthGroup[] = [];
@@ -119,7 +118,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
     if (sanitized !== null) setEditValue(sanitized);
   };
 
-  const handleSaveGrade = async (studentId: string, lessonId: string) => {
+  const handleSaveGrade = (studentId: string, lessonId: string) => {
     if (!editingCell) return;
     const value = editValue;
     setEditingCell(null);
@@ -128,16 +127,10 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
     const lessonData = lessonsData.find(ld => ld.lesson.id === lessonId);
     if (!lessonData) return;
 
-    try {
-      const outcome = await lessonService.applyGradeInput(lessonData.lesson, studentId, value, {
-        grade: lessonData.grades.get(studentId)?.grade,
-        isPresent: lessonData.attendance.get(studentId),
-      });
-      notifyGradeOutcome(outcome);
-    } catch (error) {
-      console.error('Error saving grade:', error);
-      toast.error('Сақтау кезінде қате кетті');
-    }
+    commitGradeInput(lessonData.lesson, studentId, value, {
+      grade: lessonData.grades.get(studentId)?.grade,
+      isPresent: lessonData.attendance.get(studentId),
+    });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent, studentId: string, lessonId: string) => {
@@ -156,7 +149,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
     // Student was absent
     if (isPresent === false) {
       return {
-        content: 'н',
+        content: ABSENT_MARK,
         className: 'bg-red-50 border-red-300 text-red-600 font-medium',
         editable: true
       };
@@ -184,7 +177,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
   if (lessonsData.length === 0) {
     return (
       <div className="text-center py-12">
-        <p className="text-gray-600">Жоқ уроков для отображения</p>
+        <p className="text-gray-600">{T.noLessons}</p>
       </div>
     );
   }
@@ -192,9 +185,9 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
   return (
     <div className="bg-white rounded-lg shadow">
       <div className="p-3 md:p-4 border-b border-gray-200">
-        <h3 className="text-base md:text-lg font-semibold text-gray-900">Барлығы оценки</h3>
+        <h3 className="text-base md:text-lg font-semibold text-gray-900">{T.title}</h3>
         <p className="text-xs md:text-sm text-gray-600 mt-1">
-          Показано уроков: {lessonsData.length} из {lessons.length}
+          {T.shown(lessonsData.length, lessons.length)}
         </p>
       </div>
 
@@ -203,9 +196,9 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
         <div className="px-3 md:px-4 py-2 border-b border-gray-200 bg-gray-50">
           <button
             onClick={handleLoadMore}
-            className="w-full px-4 py-2 text-sm font-medium text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full min-h-11 px-4 py-2 text-sm font-medium text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-md transition-colors"
           >
-            {`Загрузить ещё ${Math.min(LESSONS_PER_PAGE, lessons.length - visibleCount)} уроков`}
+            {T.loadMore(Math.min(LESSONS_PER_PAGE, lessons.length - visibleCount))}
           </button>
         </div>
       )}
@@ -219,7 +212,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
                 className="sticky left-0 bg-white z-30 border-r-2 border-b border-gray-300 px-2 md:px-4 py-2 w-28 md:w-48"
                 rowSpan={2}
               >
-                <div className="text-left text-xs md:text-sm font-semibold text-gray-900">Оқушы</div>
+                <div className="text-left text-xs md:text-sm font-semibold text-gray-900">{T.student}</div>
               </th>
               {monthGroups.map((group, idx) => (
                 <th
@@ -237,6 +230,8 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
               {lessonsData.map(({ lesson }) => (
                 <th
                   key={lesson.id}
+                  scope="col"
+                  title={t.dates.short(lesson.date.toDate())}
                   className="border-b border-l border-gray-300 px-1 md:px-2 py-1 md:py-2 text-center text-[10px] md:text-xs font-medium text-gray-600 bg-gray-50 w-9 md:w-14"
                 >
                   {formatDay(lesson.date)}
@@ -248,11 +243,11 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
           <tbody>
             {students.map((student) => (
               <tr key={student.id} className="hover:bg-gray-50">
-                <td className="sticky left-0 bg-white z-10 border-r-2 border-b border-gray-200 px-2 md:px-4 py-2 md:py-3 w-28 md:w-48">
+                <th scope="row" className="sticky left-0 bg-white z-10 border-r-2 border-b border-gray-200 px-2 md:px-4 py-2 md:py-3 w-28 md:w-48 text-left font-normal">
                   <div className="text-xs md:text-sm font-medium text-gray-900 whitespace-nowrap truncate">
                     {student.firstName} {student.lastName[0]}.
                   </div>
-                </td>
+                </th>
                 {lessonsData.map((lessonData) => {
                   const cell = getCellContent(student.id, lessonData);
                   const isEditing = editingCell?.studentId === student.id && editingCell?.lessonId === lessonData.lesson.id;
@@ -260,8 +255,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
                   return (
                     <td
                       key={lessonData.lesson.id}
-                      className={`border-b border-l border-gray-200 px-0.5 md:px-1 py-0.5 md:py-1 text-center text-xs md:text-sm w-9 md:w-14 ${cell.className} ${cell.editable ? 'cursor-pointer hover:shadow-[inset_0_0_0_2px_rgb(165_180_252)]' : ''}`}
-                      onClick={() => cell.editable && handleCellClick(student.id, lessonData.lesson.id, lessonData)}
+                      className={`border-b border-l border-gray-200 p-0 text-center text-xs md:text-sm w-9 md:w-14 ${cell.className}`}
                     >
                       {isEditing ? (
                         <input
@@ -273,10 +267,19 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
                           onKeyDown={(e) => handleKeyDown(e, student.id, lessonData.lesson.id)}
                           autoFocus
                           placeholder="-"
+                          aria-label={T.cell(`${student.lastName} ${student.firstName}`, t.dates.short(lessonData.lesson.date.toDate()))}
                           className="w-full px-0.5 md:px-1 py-0.5 md:py-1 text-xs md:text-sm text-center border border-indigo-500 rounded focus:outline-none focus:ring-2 focus:ring-indigo-500"
                         />
                       ) : (
-                        <div className="px-0.5 md:px-1 py-0.5 md:py-1">{cell.content}</div>
+                        // A button, so cells can be reached and edited from the keyboard
+                        <button
+                          type="button"
+                          onClick={() => handleCellClick(student.id, lessonData.lesson.id, lessonData)}
+                          aria-label={`${T.cell(`${student.lastName} ${student.firstName}`, t.dates.short(lessonData.lesson.date.toDate()))}: ${cell.content || T.legendNoGrade}`}
+                          className="w-full min-h-9 px-0.5 md:px-1 py-1 md:py-2 cursor-pointer hover:shadow-[inset_0_0_0_2px_rgb(165_180_252)] focus:outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(79_70_229)]"
+                        >
+                          {cell.content}
+                        </button>
                       )}
                     </td>
                   );
@@ -304,13 +307,13 @@ export const GradesTab: React.FC<GradesTabProps> = ({ students, lessons, records
           </div>
           <div className="flex items-center gap-1 md:gap-2">
             <div className="w-4 h-4 md:w-6 md:h-6 bg-red-50 border border-red-300 rounded flex items-center justify-center text-red-600 font-medium text-[8px] md:text-xs">
-              н
+              {ABSENT_MARK}
             </div>
-            <span className="text-gray-600">Отсут.</span>
+            <span className="text-gray-600">{T.legendAbsent}</span>
           </div>
           <div className="flex items-center gap-1 md:gap-2">
             <div className="w-4 h-4 md:w-6 md:h-6 bg-gray-50 border border-gray-200 rounded"></div>
-            <span className="text-gray-600">Жоқ оценки</span>
+            <span className="text-gray-600">{T.legendNoGrade}</span>
           </div>
         </div>
       </div>

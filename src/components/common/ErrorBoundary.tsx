@@ -1,5 +1,6 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
+import { t } from '../../i18n';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -39,9 +40,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return (
       <div role="alert" className="min-h-[60vh] flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white rounded-lg shadow p-6 text-center">
-          <h1 className="text-lg font-semibold text-gray-900 mb-2">Бір нәрсе дұрыс болмады</h1>
+          <h1 className="text-lg font-semibold text-gray-900 mb-2">{t.errorBoundary.title}</h1>
           <p className="text-sm text-gray-600 mb-6">
-            Бетті қайта жүктеп көріңіз немесе басты бетке оралыңыз.
+            {t.errorBoundary.hint}
           </p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <button
@@ -49,13 +50,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               onClick={() => window.location.reload()}
               className="px-4 py-2 min-h-11 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
             >
-              Қайта жүктеу
+              {t.errorBoundary.reload}
             </button>
             <a
               href="/dashboard"
               className="px-4 py-2 min-h-11 inline-flex items-center justify-center text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
             >
-              Басты бетке
+              {t.common.home}
             </a>
           </div>
         </div>

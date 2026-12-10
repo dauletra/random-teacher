@@ -1,15 +1,20 @@
 import React from 'react';
+import { Modal } from './Modal';
+import { t } from '../../i18n';
 
-interface ConfirmModalProps {
-  isOpen: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
+export interface ConfirmOptions {
   title: string;
   message: string;
   description?: string;
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: 'danger' | 'warning' | 'info';
+}
+
+interface ConfirmModalProps extends ConfirmOptions {
+  isOpen: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
 }
 
 const variantStyles = {
@@ -30,6 +35,7 @@ const variantStyles = {
   },
 };
 
+/** Yes/no dialog. Focus starts on "cancel", so Enter never deletes by accident. */
 export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   isOpen,
   onConfirm,
@@ -37,57 +43,48 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   title,
   message,
   description,
-  confirmLabel = 'Растау',
-  cancelLabel = 'Болдырмау',
+  confirmLabel = t.common.confirm,
+  cancelLabel = t.common.cancel,
   variant = 'danger',
 }) => {
-  if (!isOpen) return null;
-
   const styles = variantStyles[variant];
 
   return (
-    <div className="fixed inset-0 bg-gray-900/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6">
-        <div className="flex items-start gap-4">
-          <div className={`flex-shrink-0 w-12 h-12 rounded-full ${styles.iconBg} flex items-center justify-center`}>
-            <svg className={`w-6 h-6 ${styles.iconColor}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-              />
-            </svg>
-          </div>
-          <div className="flex-1">
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">
-              {title}
-            </h3>
-            <p className="text-sm text-gray-600 mb-1">
-              {message}
-            </p>
-            {description && (
-              <p className="text-sm text-gray-600">
-                {description}
-              </p>
-            )}
-          </div>
+    <Modal isOpen={isOpen} onClose={onCancel} hideCloseButton>
+      <div className="flex items-start gap-4">
+        <div className={`flex-shrink-0 w-12 h-12 rounded-full ${styles.iconBg} flex items-center justify-center`} aria-hidden="true">
+          <svg className={`w-6 h-6 ${styles.iconColor}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+            />
+          </svg>
         </div>
-        <div className="mt-6 flex gap-3 justify-end">
-          <button
-            onClick={onCancel}
-            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
-          >
-            {cancelLabel}
-          </button>
-          <button
-            onClick={onConfirm}
-            className={`px-4 py-2 text-sm font-medium text-white rounded-lg ${styles.buttonBg}`}
-          >
-            {confirmLabel}
-          </button>
+        <div className="flex-1">
+          <h3 className="text-lg font-semibold text-gray-900 mb-2">{title}</h3>
+          <p className="text-sm text-gray-600 mb-1">{message}</p>
+          {description && <p className="text-sm text-gray-600">{description}</p>}
         </div>
       </div>
-    </div>
+      <div className="mt-6 flex gap-3 justify-end">
+        <button
+          type="button"
+          data-autofocus
+          onClick={onCancel}
+          className="min-h-11 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
+        >
+          {cancelLabel}
+        </button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          className={`min-h-11 px-4 py-2 text-sm font-medium text-white rounded-lg ${styles.buttonBg}`}
+        >
+          {confirmLabel}
+        </button>
+      </div>
+    </Modal>
   );
 };

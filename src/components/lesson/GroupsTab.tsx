@@ -6,6 +6,9 @@ import { useTabState, type GroupsTabState } from '../../hooks/useTabState';
 import { useConflicts } from '../../hooks/useConflicts';
 import { usePresentStudents } from '../../hooks/usePresentStudents';
 import { sleep } from '../../utils/async';
+import { t } from '../../i18n';
+
+const T = t.groups;
 
 interface GroupsTabProps {
   journalId: string;
@@ -76,28 +79,9 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
     setSavedState(prev => ({ ...prev, selectedInGroup: obj }));
   };
 
-  const declensionGroups = (num: number): string => {
-    const lastDigit = num % 10;
-    const lastTwoDigits = num % 100;
-
-    if (lastTwoDigits >= 11 && lastTwoDigits <= 19) {
-      return 'групп';
-    }
-
-    if (lastDigit === 1) {
-      return 'топ';
-    }
-
-    if (lastDigit >= 2 && lastDigit <= 4) {
-      return 'топ ';
-    }
-
-    return 'топ';
-  };
-
   const handleDivide = async () => {
     if (presentStudents.length === 0) {
-      toast.error('Қатысып отырған оқушы жоқ');
+      toast.error(T.noPresent);
       return;
     }
 
@@ -108,8 +92,6 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
     const result = divisionMode === 'byGroups'
       ? groupingService.divideByGroupCount(presentStudents, groupCount, conflicts)
       : groupingService.divideByGroupSize(presentStudents, groupSize, conflicts);
-
-    const numGroups = result.groups.length;
 
     // Этап 1: Жасау пустые группы и показать их
     const emptyGroups: Group[] = result.groups.map(g => ({
@@ -146,14 +128,9 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
 
     setIsDividing(false);
 
+    // The groups are on screen: only report what can't be seen there
     if (result.hasUnavoidableConflicts) {
-      toast.error('⚠️ Байқаңыз: барлық конфликтті ескеру мүмкін болмады. Топтар санын арттырыңыз.', {
-        duration: 5000,
-      });
-    } else if (conflicts.length > 0) {
-      toast.success(`Конфликттер ескеріліп ${numGroups} ${declensionGroups(numGroups)} құрылды ✓`);
-    } else {
-      toast.success(`${numGroups} ${declensionGroups(numGroups)} құрылды`);
+      toast.error(T.conflictsUnavoidable, { duration: 5000 });
     }
   };
 
@@ -171,7 +148,7 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
     const group = groups[groupIndex];
 
     if (group.studentIds.length === 0) {
-      toast.error('Топта оқушы жоқ');
+      toast.error(T.emptyGroup);
       return;
     }
 
@@ -202,25 +179,19 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
     });
 
     setAnimatingGroupIndex(null);
-
-    const student = students.find(s => s.id === finalStudentId);
-    if (student) {
-      toast.success(`${student.firstName} ${student.lastName.charAt(0)} таңдалды.`);
-    }
   };
 
   const handleReset = () => {
     setGroups([]);
     setSelectedInGroup(new Map());
-    toast.success('Топтар тазаланды');
   };
 
   if (presentStudents.length === 0) {
     return (
       <div className="h-full flex items-center justify-center">
         <div className="text-center">
-          <p className="text-gray-500 text-lg">Қатысып отырған оқушы жоқ</p>
-          <p className="text-gray-400 text-sm mt-2">Оқушыларды қатысып отыр деп белгілеңіз</p>
+          <p className="text-gray-500 text-lg">{T.noPresent}</p>
+          <p className="text-gray-400 text-sm mt-2">{T.noPresentHint}</p>
         </div>
       </div>
     );
@@ -234,24 +205,26 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
         <button
           onClick={() => setDivisionMode('byGroups')}
           disabled={isDividing}
+          aria-pressed={divisionMode === 'byGroups'}
           className={`px-2 md:px-3 py-1.5 rounded-md text-xs md:text-sm font-medium transition-all ${
             divisionMode === 'byGroups'
               ? 'bg-indigo-100 text-indigo-700 border border-indigo-300'
               : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
           } ${isDividing ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
-          Топ саны
+          {T.groupCount}
         </button>
         <button
           onClick={() => setDivisionMode('bySize')}
           disabled={isDividing}
+          aria-pressed={divisionMode === 'bySize'}
           className={`px-2 md:px-3 py-1.5 rounded-md text-xs md:text-sm font-medium transition-all ${
             divisionMode === 'bySize'
               ? 'bg-indigo-100 text-indigo-700 border border-indigo-300'
               : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
           } ${isDividing ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
-          Адам саны
+          {T.groupSize}
         </button>
 
         <div className="hidden md:block h-6 w-px bg-gray-300"></div>
@@ -268,6 +241,7 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
             }
           }}
           disabled={isDividing}
+          aria-label={divisionMode === 'byGroups' ? T.groupCount : T.groupSize}
           className="px-2 md:px-3 py-1.5 text-xs md:text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {[2, 3, 4, 5, 6, 7, 8].map(num => (
@@ -283,7 +257,7 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
           disabled={animatingGroupIndex !== null || isDividing}
           className="px-3 md:px-4 py-1.5 bg-indigo-600 text-white text-xs md:text-sm font-medium rounded-md hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
-          {isDividing ? 'Бөліну...' : 'Бөлу'}
+          {isDividing ? T.dividing : T.divide}
         </button>
 
         <div className="hidden md:block h-6 w-px bg-gray-300"></div>
@@ -294,7 +268,7 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
           disabled={animatingGroupIndex !== null || isDividing || groups.length === 0}
           className="px-3 md:px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
-          Тазалау
+          {t.common.clear}
         </button>
       </div>
 
@@ -302,10 +276,8 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
       {groups.length === 0 ? (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center">
-            <p className="text-gray-500 text-lg">Топтар құрылмады</p>
-            <p className="text-gray-400 text-sm mt-2">
-              Бөліну режиімін таңдап "Бөлу" кнопкасын басыңыз
-            </p>
+            <p className="text-gray-500 text-lg">{T.notDivided}</p>
+            <p className="text-gray-400 text-sm mt-2">{T.notDividedHint}</p>
           </div>
         </div>
       ) : (
@@ -315,8 +287,8 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
               <div key={`group-${group.id}`} className="bg-gray-50 rounded-lg border border-gray-300 p-4">
                 {/* Group header */}
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-lg font-bold text-gray-900">{group.name}</h3>
-                  <span className="text-sm font-medium text-indigo-600">{group.points} б.</span>
+                  <h3 className="text-lg font-bold text-gray-900">{T.groupName(group.id)}</h3>
+                  <span className="text-sm font-medium text-indigo-600" aria-live="polite">{T.points(group.points)}</span>
                 </div>
 
                 {/* Control buttons */}
@@ -324,21 +296,25 @@ export const GroupsTab: React.FC<GroupsTabProps> = ({ journalId, lessonId, class
                   <button
                     onClick={() => adjustPoints(groupIndex, 1)}
                     disabled={animatingGroupIndex !== null || isDividing}
-                    className="flex-1 px-2 py-1 bg-green-100 text-green-700 text-sm font-medium rounded hover:bg-green-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    aria-label={T.addPoint(T.groupName(group.id))}
+                    className="flex-1 min-h-11 px-2 py-1 bg-green-100 text-green-700 text-sm font-medium rounded hover:bg-green-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
                     +1
                   </button>
                   <button
                     onClick={() => adjustPoints(groupIndex, -1)}
                     disabled={animatingGroupIndex !== null || isDividing}
-                    className="flex-1 px-2 py-1 bg-red-100 text-red-700 text-sm font-medium rounded hover:bg-red-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    aria-label={T.removePoint(T.groupName(group.id))}
+                    className="flex-1 min-h-11 px-2 py-1 bg-red-100 text-red-700 text-sm font-medium rounded hover:bg-red-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
                     −1
                   </button>
                   <button
                     onClick={() => handleRandomPick(groupIndex)}
                     disabled={animatingGroupIndex !== null || isDividing}
-                    className="flex-1 px-2 py-1 bg-indigo-600 text-white text-sm font-medium rounded hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    aria-label={T.pickInGroup(T.groupName(group.id))}
+                    title={T.pickInGroup(T.groupName(group.id))}
+                    className="flex-1 min-h-11 px-2 py-1 bg-indigo-600 text-white text-sm font-medium rounded hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
                     🎲
                   </button>

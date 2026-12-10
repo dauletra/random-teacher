@@ -15,6 +15,10 @@ import { useClassrooms } from '../../hooks/useClassrooms';
 import { useLiveDoc } from '../../hooks/useLive';
 import { COLLECTIONS } from '../../utils/firestore';
 import { seatingId } from '../../utils/ids';
+import { useConfirm } from '../../hooks/useConfirm';
+import { t } from '../../i18n';
+
+const T = t.seating;
 
 interface SeatingTabProps {
   journalId: string;
@@ -45,6 +49,7 @@ const fitsClassroom = (desks: SeatingDesk[], classroom: Classroom) =>
  */
 export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, students, attendance }) => {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const { classrooms, loading } = useClassrooms();
   const [showManagementModal, setShowManagementModal] = useState(false);
 
@@ -79,32 +84,26 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
     return saved.map(d => ({ ...d, studentIds: d.studentIds.filter(id => known.has(id)) }));
   }, [arrangement.data, selectedClassroom, students]);
 
-  const handleClassroomChange = (classroomId: string) => {
-    setSelectedClassroomId(classroomId);
-  };
-
   const handleGenerateSeating = async () => {
     const classroom = selectedClassroom;
     if (!classroom) return;
 
-    // Растау перерассадки если ученики уже рассажены
-    const alreadySeated = desks.some(d => d.studentIds.length > 0);
-    if (alreadySeated) {
-      if (!window.confirm('Оқушыи уже рассажены. Рассадить заново?')) return;
-    }
-
-    const presentStudents = students.filter(s => attendance.get(s.id) ?? true);
     const totalDesks = desks.length;
     const maxCapacity = totalDesks * 2;
 
     if (presentStudents.length > maxCapacity) {
-      toast.error(`Слишком много учеников! Оқушыов: ${presentStudents.length}, максимум мест: ${maxCapacity} (${totalDesks} парт × 2)`);
+      toast.error(T.tooMany(presentStudents.length, maxCapacity, totalDesks));
       return;
     }
 
     if (presentStudents.length === 0) {
-      toast.error('Жоқ присутствующих учеников для рассадки');
+      toast.error(T.noPresent);
       return;
+    }
+
+    if (desks.some(d => d.studentIds.length > 0)) {
+      const ok = await confirm({ ...T.reseatConfirm, confirmLabel: T.reseatConfirm.confirm, variant: 'warning' });
+      if (!ok) return;
     }
 
     const result = seatingService.generateRandomSeating(
@@ -115,85 +114,78 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
       seatingMode === 'pairs' ? conflicts : []
     );
 
-    try {
-      await seatingArrangementService.save(journalId, classroom.id, result.desks);
-    } catch (error) {
+    // Not awaited: the live plan shows at once, also offline
+    seatingArrangementService.save(journalId, classroom.id, result.desks).catch((error) => {
       console.error('Error saving seating:', error);
-      toast.error('Отырғызуды сақтау кезінде қате кетті');
-      return;
-    }
+      toast.error(T.saveError);
+    });
 
+    // Only what the teacher can't see on the plan itself
     if (seatingMode === 'pairs' && result.hasUnavoidableConflicts) {
-      toast.error('Внимание: не удалось избежать всех конфликтов при рассадке', { duration: 4000 });
-    } else if (seatingMode === 'pairs' && conflicts.length > 0) {
-      toast.success('Орналасу жасалдыа с учетом конфликтов');
+      toast.error(T.conflictsUnavoidable, { duration: 5000 });
     } else if (seatingMode === 'single' && presentStudents.length > totalDesks) {
-      const overflow = presentStudents.length - totalDesks;
-      toast.success(`Орналасу жасалдыа. ${overflow} парт с двумя учениками (не хватило мест)`, { duration: 4000 });
-    } else {
-      toast.success('Орналасу жасалдыа');
+      toast(T.overflow(presentStudents.length - totalDesks), { duration: 5000 });
     }
   };
 
-  const handleClearSeating = async () => {
+  const handleClearSeating = () => {
     if (!selectedClassroom) return;
-    try {
-      await seatingArrangementService.clear(journalId, selectedClassroom.id);
-      toast.success('Орналасу очищена');
-    } catch (error) {
+    seatingArrangementService.clear(journalId, selectedClassroom.id).catch((error) => {
       console.error('Error clearing seating:', error);
-      toast.error('Қате');
-    }
+      toast.error(T.clearError);
+    });
   };
 
-  const handleCreateClassroom = async (name: string, columns: number, desksPerColumn: number[]) => {
+  const handleCreateClassroom = (name: string, columns: number, desksPerColumn: number[]) => {
     if (!user) return;
-
-    try {
-      const id = await classroomService.create(user.uid, name, columns, desksPerColumn);
-      toast.success('Кабинет жасалды');
-      setSelectedClassroomId(id);
-    } catch (error) {
+    const { id, saved } = classroomService.create(user.uid, name, columns, desksPerColumn);
+    setSelectedClassroomId(id);
+    saved.catch((error) => {
       console.error('Error creating classroom:', error);
-      toast.error('Қате жасалдыия кабинета');
-    }
+      toast.error(t.classroom.createError);
+    });
   };
 
-  const handleUpdateClassroom = async (id: string, name: string, columns: number, desksPerColumn: number[]) => {
-    try {
-      // A changed layout also clears the seating plans drawn for it
-      await classroomService.update(id, { name, columns, desksPerColumn });
-      toast.success('Кабинет жаңарды');
-    } catch (error) {
+  const handleUpdateClassroom = (id: string, name: string, columns: number, desksPerColumn: number[]) => {
+    // A changed layout also clears the seating plans drawn for it
+    classroomService.update(id, { name, columns, desksPerColumn }).catch((error) => {
       console.error('Error updating classroom:', error);
-      toast.error('Қате жаңардыия кабинета');
-    }
+      toast.error(t.classroom.updateError);
+    });
   };
 
-  const handleDeleteClassroom = async (id: string) => {
-    try {
-      await classroomService.delete(id);
-      toast.success('Кабинет жойылды');
-    } catch (error) {
+  const handleDeleteClassroom = (id: string) => {
+    classroomService.delete(id).catch((error) => {
       console.error('Error deleting classroom:', error);
-      toast.error('Қате жойылдыия кабинета');
-    }
+      toast.error(t.classroom.deleteError);
+    });
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
-      </div>
-    );
-  }
+  const managementModal = (
+    <ClassroomManagementModal
+      isOpen={showManagementModal}
+      classrooms={classrooms}
+      onClose={() => setShowManagementModal(false)}
+      onCreateClassroom={handleCreateClassroom}
+      onUpdateClassroom={handleUpdateClassroom}
+      onDeleteClassroom={handleDeleteClassroom}
+    />
+  );
 
   // Подсчет статистики
   const totalSeated = desks.reduce((sum, desk) => sum + desk.studentIds.length, 0);
   const totalDesks = desks.length;
   const isEmpty = totalSeated === 0;
 
-  // Жоқ кабинетов - показать empty state
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12" role="status">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
+      </div>
+    );
+  }
+
+  // No classrooms yet: offer to create the first one
   if (classrooms.length === 0) {
     return (
       <div className="h-full flex flex-col bg-gray-50">
@@ -204,8 +196,8 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
               </svg>
             </div>
-            <h3 className="text-xl font-semibold text-gray-900 mb-2">Жоқ кабинетов</h3>
-            <p className="text-gray-600 mb-8">Создайте первый кабинет для начала работы с рассадкой учеников</p>
+            <h3 className="text-xl font-semibold text-gray-900 mb-2">{T.noClassrooms}</h3>
+            <p className="text-gray-600 mb-8">{T.noClassroomsHint}</p>
             <button
               onClick={() => setShowManagementModal(true)}
               className="px-6 py-3 bg-indigo-600 text-white font-medium rounded-lg hover:bg-indigo-700 transition-colors inline-flex items-center gap-2"
@@ -213,10 +205,11 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
               </svg>
-              Жасау первый кабинет
+              {T.createFirst}
             </button>
           </div>
         </div>
+        {managementModal}
       </div>
     );
   }
@@ -228,8 +221,9 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
         {/* Выбор кабинета */}
         <select
           value={selectedClassroomId}
-          onChange={(e) => handleClassroomChange(e.target.value)}
-          className="px-2 md:px-3 py-1.5 text-xs md:text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          onChange={(e) => setSelectedClassroomId(e.target.value)}
+          aria-label={T.classroom}
+          className="min-h-11 md:min-h-0 px-2 md:px-3 py-1.5 text-xs md:text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
         >
           {classrooms.map(classroom => (
             <option key={classroom.id} value={classroom.id}>
@@ -242,9 +236,10 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
         <button
           onClick={() => setShowManagementModal(true)}
           className="px-2 md:px-3 py-1.5 text-xs md:text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
-          title="Управление кабинетами"
+          title={T.manage}
+          aria-label={T.manage}
         >
-          ⚙️
+          <span aria-hidden="true">⚙️</span>
         </button>
 
         <div className="hidden md:block h-6 w-px bg-gray-300" />
@@ -258,10 +253,12 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
                 ? 'bg-indigo-600 text-white'
                 : 'bg-white text-gray-700 hover:bg-gray-50'
             }`}
-            title="Әр партаға біреуден"
+            title={T.singleTitle}
+            aria-label={T.singleTitle}
+            aria-pressed={seatingMode === 'single'}
           >
-            <span className="hidden md:inline">👤 Бір-бірден</span>
-            <span className="md:hidden">👤</span>
+            <span className="hidden md:inline">👤 {T.single}</span>
+            <span className="md:hidden" aria-hidden="true">👤</span>
           </button>
           <button
             onClick={() => setSeatingMode('pairs')}
@@ -270,10 +267,12 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
                 ? 'bg-indigo-600 text-white'
                 : 'bg-white text-gray-700 hover:bg-gray-50'
             }`}
-            title="Әр партаға екеуден"
+            title={T.pairsTitle}
+            aria-label={T.pairsTitle}
+            aria-pressed={seatingMode === 'pairs'}
           >
-            <span className="hidden md:inline">👥 Екі-екіден</span>
-            <span className="md:hidden">👥</span>
+            <span className="hidden md:inline">👥 {T.pairs}</span>
+            <span className="md:hidden" aria-hidden="true">👥</span>
           </button>
         </div>
 
@@ -282,26 +281,28 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
         {/* Главные действия */}
         <button
           onClick={handleGenerateSeating}
+          aria-label={T.seat}
           disabled={presentStudents.length === 0 || !selectedClassroom}
           className="px-3 md:px-4 py-1.5 bg-indigo-600 text-white text-xs md:text-sm font-medium rounded-md hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-1.5"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
           </svg>
-          <span className="hidden sm:inline">Отырғызу</span>
+          <span className="hidden sm:inline">{T.seat}</span>
         </button>
 
         <button
           onClick={handleClearSeating}
+          aria-label={t.common.clear}
           disabled={isEmpty || !selectedClassroom}
           className="px-3 md:px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
-          <span className="hidden sm:inline">Тазалау</span>
-          <span className="sm:hidden">✕</span>
+          <span className="hidden sm:inline">{t.common.clear}</span>
+          <span className="sm:hidden" aria-hidden="true">✕</span>
         </button>
 
         {/* Статистика */}
-        <div className="ml-auto text-xs md:text-sm text-gray-600">
+        <div className="ml-auto text-xs md:text-sm text-gray-600" aria-label={T.seated(totalSeated, presentStudents.length)}>
           <span className={`font-medium ${
             totalSeated === presentStudents.length ? 'text-green-600' :
             totalSeated > 0 ? 'text-amber-600' : 'text-gray-400'
@@ -310,7 +311,7 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
           </span>
           <span className="text-gray-400 mx-1">/</span>
           <span>{presentStudents.length}</span>
-          <span className="hidden md:inline text-gray-500 ml-2">({totalDesks} парт)</span>
+          <span className="hidden md:inline text-gray-500 ml-2">({T.desks(totalDesks)})</span>
         </div>
       </div>
 
@@ -321,23 +322,14 @@ export const SeatingTab: React.FC<SeatingTabProps> = ({ journalId, classId, stud
         ) : (
           <div className="flex items-center justify-center h-full">
             <div className="text-center">
-              <p className="text-gray-500 text-lg">Жоқ рассадки</p>
-              <p className="text-gray-400 text-sm mt-2">Нажмите "Рассадить" для жасалдыия рассадки</p>
+              <p className="text-gray-500 text-lg">{T.empty}</p>
+              <p className="text-gray-400 text-sm mt-2">{T.emptyHint}</p>
             </div>
           </div>
         )}
       </div>
 
-      {/* Модальное окно управления кабинетами */}
-      {showManagementModal && (
-        <ClassroomManagementModal
-          classrooms={classrooms}
-          onClose={() => setShowManagementModal(false)}
-          onCreateClassroom={handleCreateClassroom}
-          onUpdateClassroom={handleUpdateClassroom}
-          onDeleteClassroom={handleDeleteClassroom}
-        />
-      )}
+      {managementModal}
     </div>
   );
 };

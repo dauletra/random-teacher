@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Classroom, SeatingDesk } from '../../types/classroom.types';
 import type { Student } from '../../types/student.types';
+import { t } from '../../i18n';
 
 interface SeatingGridProps {
   classroom: Classroom;
@@ -23,7 +24,7 @@ export const SeatingGrid: React.FC<SeatingGridProps> = ({ classroom, desks, stud
 
   const getStudentName = (studentId: string): string => {
     const student = studentsMap.get(studentId);
-    if (!student) return 'Неизв.';
+    if (!student) return t.seating.unknownStudent;
     return `${student.firstName} ${student.lastName[0]}.`;
   };
 
@@ -33,7 +34,7 @@ export const SeatingGrid: React.FC<SeatingGridProps> = ({ classroom, desks, stud
       <div className="flex gap-2 md:gap-4 mb-3 md:mb-4 justify-center min-w-max">
         {desksByColumn.map((_, columnIndex) => (
           <div key={columnIndex} className="flex flex-col items-center w-28 md:w-36">
-            <span className="text-xs md:text-sm font-medium text-gray-700">Кол. {columnIndex + 1}</span>
+            <span className="text-xs md:text-sm font-medium text-gray-700">{t.seating.column(columnIndex + 1)}</span>
           </div>
         ))}
       </div>
@@ -61,9 +62,9 @@ export const SeatingGrid: React.FC<SeatingGridProps> = ({ classroom, desks, stud
                   `}
                 >
                   <div className="text-center">
-                    <p className="text-[10px] md:text-xs text-gray-500 mb-0.5 md:mb-1">Парта {desk.position + 1}</p>
+                    <p className="text-[10px] md:text-xs text-gray-500 mb-0.5 md:mb-1">{t.seating.desk(desk.position + 1)}</p>
                     {isEmpty ? (
-                      <p className="text-xs md:text-sm text-gray-400">(пусто)</p>
+                      <p className="text-xs md:text-sm text-gray-400">{t.seating.emptyDesk}</p>
                     ) : (
                       <div className="space-y-0.5 md:space-y-1">
                         {desk.studentIds.map((studentId, index) => (

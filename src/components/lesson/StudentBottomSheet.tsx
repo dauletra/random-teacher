@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import type { Student } from '../../types/student.types';
 import type { Grade } from '../../types/lesson.types';
+import { t } from '../../i18n';
 
 interface StudentBottomSheetProps {
   isOpen: boolean;
@@ -99,7 +100,7 @@ export const StudentBottomSheet: React.FC<StudentBottomSheetProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-4 pb-3 border-b border-gray-200">
           <h3 className="text-lg font-semibold text-gray-900">
-            Оқушыи ({students.length})
+            {t.journal.students(students.length)}
           </h3>
           <button
             onClick={onClose}

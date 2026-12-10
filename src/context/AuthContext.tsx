@@ -11,6 +11,7 @@ import type { User as FirebaseUser } from 'firebase/auth';
 import { auth } from '../config/firebase';
 import type { User, AuthContextType } from '../types/user.types';
 import toast from 'react-hot-toast';
+import { t } from '../i18n';
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -52,20 +53,22 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       } else {
         await signInWithPopup(auth, new GoogleAuthProvider());
       }
-      toast.success('Вход выполнен успешно!');
     } catch (error) {
       console.error('Error signing in with Google:', error);
-      toast.error('Ошибка входа. Попробуйте снова.');
+      // Closing the Google popup is the teacher's choice, not an error
+      const code = (error as { code?: string }).code;
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        toast.error(t.login.signInError);
+      }
     }
   };
 
   const logout = async () => {
     try {
       await signOut(auth);
-      toast.success('Выход выполнен успешно!');
     } catch (error) {
       console.error('Error signing out:', error);
-      toast.error('Ошибка выхода. Попробуйте снова.');
+      toast.error(t.login.signOutError);
     }
   };
 

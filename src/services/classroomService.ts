@@ -1,7 +1,8 @@
+import { collection, doc, setDoc, Timestamp } from 'firebase/firestore';
+import { db } from '../config/firebase';
 import type { Classroom } from '../types/classroom.types';
 import {
   COLLECTIONS,
-  createDocument,
   deleteRefsInOrder,
   getDocRef,
   updateDocument,
@@ -10,8 +11,14 @@ import { classroomSeatingRefs } from './cascade';
 
 /** Classrooms are read live with useClassrooms(). */
 export const classroomService = {
-  async create(teacherId: string, name: string, columns: number, desksPerColumn: number[]): Promise<string> {
-    return await createDocument<Classroom>(COLLECTIONS.CLASSROOMS, { teacherId, name, columns, desksPerColumn });
+  /**
+   * The id is known at once, so the new classroom can be selected right away,
+   * also offline; `saved` settles when the server confirms the write.
+   */
+  create(teacherId: string, name: string, columns: number, desksPerColumn: number[]): { id: string; saved: Promise<void> } {
+    const ref = doc(collection(db, COLLECTIONS.CLASSROOMS));
+    const saved = setDoc(ref, { teacherId, name, columns, desksPerColumn, createdAt: Timestamp.now() });
+    return { id: ref.id, saved };
   },
 
   /** A new layout makes saved seating plans of this classroom invalid, so they are cleared. */

@@ -8,7 +8,7 @@ import {
   getDocRef,
 } from '../utils/firestore';
 import { lessonIdFor, lessonRecordId, startOfLocalDay } from '../utils/ids';
-import { parseGradeInput } from '../utils/gradeInput';
+import type { GradeCell, GradeChange } from '../utils/gradeInput';
 import { db } from '../config/firebase';
 import { lessonChildRefs } from './cascade';
 
@@ -36,9 +36,6 @@ const recordBase = (lesson: Lesson, studentId: string) => ({
   studentId,
   updatedAt: Timestamp.now(),
 });
-
-/** What applying a typed grade did, for the message shown to the teacher. */
-export type GradeInputOutcome = 'saved' | 'removed' | 'absent' | 'unchanged' | 'invalid';
 
 export const lessonService = {
   /** The lesson for a journal on a given day; not saved until something is recorded. */
@@ -105,33 +102,27 @@ export const lessonService = {
     await batch.commit();
   },
 
-  /**
-   * Applies what was typed in a grade cell: a grade (also marks present),
-   * "н" (absent, grade removed) or empty (grade removed). Used by the sidebar,
-   * the mobile sheet and the grades table alike.
-   */
-  async applyGradeInput(
-    lesson: Lesson,
-    studentId: string,
-    input: string,
-    current: { grade?: number; isPresent?: boolean }
-  ): Promise<GradeInputOutcome> {
-    const parsed = parseGradeInput(input);
-    switch (parsed.kind) {
-      case 'invalid':
-        return 'invalid';
-      case 'empty':
-        if (current.grade === undefined) return 'unchanged';
-        await this.removeGrade(lesson.id, studentId);
-        return 'removed';
+  /** Writes a change planned with planGradeChange(). */
+  async applyGradeChange(lesson: Lesson, studentId: string, change: GradeChange): Promise<void> {
+    switch (change.kind) {
+      case 'remove':
+        return this.removeGrade(lesson.id, studentId);
       case 'absent':
-        if (current.isPresent === false && current.grade === undefined) return 'unchanged';
-        await this.markAbsent(lesson, studentId);
-        return 'absent';
+        return this.markAbsent(lesson, studentId);
       case 'grade':
-        if (current.grade === parsed.grade && current.isPresent !== false) return 'unchanged';
-        await this.saveGrade(lesson, studentId, parsed.grade);
-        return 'saved';
+        await this.saveGrade(lesson, studentId, change.grade);
+        return;
+      default:
+        return;
+    }
+  },
+
+  /** Puts a cell back as it was before a change (for "undo"). */
+  async restoreCell(lesson: Lesson, studentId: string, previous: GradeCell): Promise<void> {
+    if (previous.grade !== undefined) {
+      await this.saveGrade(lesson, studentId, previous.grade);
+    } else if (previous.isPresent !== undefined) {
+      await this.setAttendance(lesson, studentId, previous.isPresent);
     }
   },
 };

@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { ConfirmProvider } from './components/common/ConfirmProvider';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './context/AuthContext';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
@@ -9,6 +10,7 @@ import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ClassSettingsPage } from './pages/ClassSettingsPage';
 import { JournalPage } from './pages/JournalPage';
+import { t } from './i18n';
 
 // Clears a crash screen when the user navigates to another page.
 const RouteErrorBoundary = ({ children }: { children: ReactNode }) => {
@@ -20,6 +22,7 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+      <ConfirmProvider>
         <Toaster
           position="top-right"
           toastOptions={{
@@ -34,7 +37,9 @@ function App() {
                 secondary: '#fff',
               },
             },
+            // Errors stay longer: the teacher has to read and act on them
             error: {
+              duration: 5000,
               iconTheme: {
                 primary: '#ef4444',
                 secondary: '#fff',
@@ -63,7 +68,7 @@ function App() {
             path="/classes/:classId/settings"
             element={
               <ProtectedRoute>
-                <Layout headerVariant="back" mobileTitle="Настройки">
+                <Layout headerVariant="back" mobileTitle={t.classSettings.mobileTitle}>
                   <ClassSettingsPage />
                 </Layout>
               </ProtectedRoute>
@@ -83,6 +88,7 @@ function App() {
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
         </RouteErrorBoundary>
+      </ConfirmProvider>
       </AuthProvider>
     </BrowserRouter>
   );

@@ -4,6 +4,9 @@ import type { Student } from '../../types/student.types';
 import { useTabState, type RandomizerTabState } from '../../hooks/useTabState';
 import { usePresentStudents } from '../../hooks/usePresentStudents';
 import { sleep } from '../../utils/async';
+import { t } from '../../i18n';
+
+const T = t.randomizer;
 
 interface RandomizerTabProps {
   journalId: string;
@@ -124,8 +127,6 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
       newPicked.add(selected.id);
       setPickedStudents(newPicked);
     }
-
-    toast.success(`Таңдалған: ${selected.firstName} ${selected.lastName}`);
   };
 
   const runDoubleAnimation = async () => {
@@ -188,20 +189,18 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
       newPicked.add(secondSelected.id);
       setPickedStudents(newPicked);
     }
-
-    toast.success(`Таңдалғаны: ${firstSelected.firstName} ${firstSelected.lastName} и ${secondSelected.firstName} ${secondSelected.lastName}`);
   };
 
   const handleRandomPick = () => {
     const available = getAvailableStudents();
 
     if (available.length === 0) {
-      toast.error('Жоқ доступных учеников для выбора');
+      toast.error(T.noneLeft);
       return;
     }
 
     if (mode === 'two' && available.length < 2) {
-      toast.error('Недостаточно учеников для выбора двоих');
+      toast.error(T.notEnoughForTwo);
       return;
     }
 
@@ -231,7 +230,6 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
   const handleReset = () => {
     setPickedStudents(new Set());
     setSelectedStudents([]);
-    toast.success('Список выбранных сброшен');
   };
 
   const getStudentStatus = (studentId: string): 'available' | 'excluded' | 'picked' | 'selected' => {
@@ -245,8 +243,8 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
     return (
       <div className="h-full flex items-center justify-center">
         <div className="text-center">
-          <p className="text-gray-500 text-lg">Жоқ присутствующих учеников</p>
-          <p className="text-gray-400 text-sm mt-2">Отметьте учеников как присутствующих в левом меню</p>
+          <p className="text-gray-500 text-lg">{T.noPresent}</p>
+          <p className="text-gray-400 text-sm mt-2">{T.noPresentHint}</p>
         </div>
       </div>
     );
@@ -261,6 +259,7 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
           <button
             onClick={() => setMode('one')}
             disabled={isAnimating}
+            aria-pressed={mode === 'one'}
             className={`
               px-2 md:px-3 py-1.5 rounded-md text-xs md:text-sm font-medium transition-all
               ${mode === 'one'
@@ -270,11 +269,12 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
               ${isAnimating ? 'opacity-50 cursor-not-allowed' : ''}
             `}
           >
-            Один
+            {T.one}
           </button>
           <button
             onClick={() => setMode('two')}
             disabled={isAnimating}
+            aria-pressed={mode === 'two'}
             className={`
               px-2 md:px-3 py-1.5 rounded-md text-xs md:text-sm font-medium transition-all
               ${mode === 'two'
@@ -284,12 +284,12 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
               ${isAnimating ? 'opacity-50 cursor-not-allowed' : ''}
             `}
           >
-            Два
+            {T.two}
           </button>
         </div>
 
         {/* Remove After Pick Option */}
-        <label className="flex items-center gap-1.5 text-xs md:text-sm text-gray-700 cursor-pointer">
+        <label className="flex items-center gap-1.5 text-xs md:text-sm text-gray-700 cursor-pointer" title={T.removePickedTitle}>
           <input
             type="checkbox"
             checked={removeAfterPick}
@@ -297,7 +297,7 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
             disabled={isAnimating}
             className="h-4 w-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
           />
-          Убирать
+          {T.removePicked}
         </label>
 
         {/* Divider - hidden on small screens */}
@@ -312,15 +312,16 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
           </svg>
-          {isAnimating ? 'Выбираю...' : 'Таңдау'}
+          {isAnimating ? T.picking : T.pick}
         </button>
 
         <button
           onClick={handleReset}
+          title={T.resetTitle}
           disabled={isAnimating || pickedStudents.size === 0}
           className="px-3 md:px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 rounded-md border border-gray-300 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
-          Сброс
+          {T.reset}
         </button>
 
         {/* Statistics */}
@@ -333,11 +334,11 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
 
       {/* Result Display Area */}
       {selectedStudents.length > 0 && (
-        <div className="px-3 md:px-6 py-3 md:py-4 bg-gradient-to-r from-green-50 to-emerald-50 border-b border-green-200">
+        <div aria-live="polite" className="px-3 md:px-6 py-3 md:py-4 bg-gradient-to-r from-green-50 to-emerald-50 border-b border-green-200">
           <div className="flex items-center justify-center gap-4 md:gap-8">
             {selectedStudents.length === 1 ? (
               <div className="text-center">
-                <p className="text-xs md:text-sm text-green-700 font-medium mb-1">Таңдалған ученик:</p>
+                <p className="text-xs md:text-sm text-green-700 font-medium mb-1">{T.picked}</p>
                 <p className="text-2xl md:text-4xl font-bold text-green-900">
                   {selectedStudents[0].firstName} {selectedStudents[0].lastName[0]}.
                 </p>
@@ -345,14 +346,14 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
             ) : (
               <>
                 <div className="text-center">
-                  <p className="text-xs md:text-sm text-green-700 font-medium mb-1">Оқушы 1:</p>
+                  <p className="text-xs md:text-sm text-green-700 font-medium mb-1">{T.first}</p>
                   <p className="text-xl md:text-3xl font-bold text-green-900">
                     {selectedStudents[0].firstName} {selectedStudents[0].lastName[0]}.
                   </p>
                 </div>
                 <div className="text-3xl md:text-5xl font-bold text-green-400">VS</div>
                 <div className="text-center">
-                  <p className="text-xs md:text-sm text-green-700 font-medium mb-1">Оқушы 2:</p>
+                  <p className="text-xs md:text-sm text-green-700 font-medium mb-1">{T.second}</p>
                   <p className="text-xl md:text-3xl font-bold text-green-900">
                     {selectedStudents[1].firstName} {selectedStudents[1].lastName[0]}.
                   </p>
@@ -398,6 +399,7 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
                     toggleExcluded(student.id);
                   }}
                   disabled={isAnimating}
+                  aria-label={T.include(`${student.lastName} ${student.firstName}`)}
                   className="absolute top-2 left-2 h-4 w-4 text-indigo-600 rounded border-gray-300 focus:ring-0 cursor-pointer disabled:cursor-not-allowed"
                 />
 

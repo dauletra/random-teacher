@@ -1,6 +1,7 @@
 import { collection, doc, Timestamp, writeBatch } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import type { Student } from '../types/student.types';
+import type { StudentName } from '../utils/studentNames';
 import {
   COLLECTIONS,
   currentUid,
@@ -39,6 +40,31 @@ export const studentService = {
     }
     await batch.commit();
     return studentRef.id;
+  },
+
+  /**
+   * Adds a pasted list of students, each with default-journal membership.
+   * Each batch is atomic (200 students = 400 writes, under Firestore's 500).
+   */
+  async createMany(classId: string, names: StudentName[], defaultJournalId?: string): Promise<void> {
+    const teacherId = currentUid();
+    const createdAt = Timestamp.now();
+    for (let i = 0; i < names.length; i += 200) {
+      const batch = writeBatch(db);
+      for (const { firstName, lastName } of names.slice(i, i + 200)) {
+        const studentRef = doc(collection(db, COLLECTIONS.STUDENTS));
+        batch.set(studentRef, { teacherId, classId, firstName, lastName, createdAt });
+        if (defaultJournalId) {
+          batch.set(doc(db, COLLECTIONS.JOURNAL_STUDENTS, journalStudentId(defaultJournalId, studentRef.id)), {
+            teacherId,
+            journalId: defaultJournalId,
+            studentId: studentRef.id,
+            createdAt,
+          });
+        }
+      }
+      await batch.commit();
+    }
   },
 
   async update(studentId: string, data: { firstName?: string; lastName?: string }): Promise<void> {

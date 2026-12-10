@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { SITE_NAME } from '../../config/constants';
+import { t } from '../../i18n';
 
 export type HeaderVariant = 'default' | 'back' | 'hidden-mobile';
 
@@ -42,7 +43,7 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
     user.photoURL ? (
       <img
         src={user.photoURL}
-        alt={user.displayName || 'User'}
+        alt=""
         className="w-8 h-8 rounded-full border-2 border-gray-200 flex-shrink-0"
       />
     ) : (
@@ -77,7 +78,7 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
                 />
               </svg>
               <span className="text-xl font-bold text-gray-900">
-                {isDashboard ? SITE_NAME : 'Барлық сыныптар'}
+                {isDashboard ? SITE_NAME : t.header.allClasses}
               </span>
             </Link>
           </div>
@@ -87,15 +88,16 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
             {variant === 'back' ? (
               <>
                 <button
-                  onClick={() => navigate(-1)}
-                  className="p-2 -ml-2 rounded-lg hover:bg-gray-100 flex-shrink-0"
+                  onClick={() => navigate('/dashboard')}
+                  aria-label={t.common.back}
+                  className="min-w-11 min-h-11 -ml-2 flex items-center justify-center rounded-lg hover:bg-gray-100 flex-shrink-0"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                   </svg>
                 </button>
                 <span className="text-base font-semibold text-gray-900 truncate">
-                  {mobileTitle || 'Артқа'}
+                  {mobileTitle || t.common.back}
                 </span>
               </>
             ) : (
@@ -128,7 +130,7 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
                   {user.photoURL ? (
                     <img
                       src={user.photoURL}
-                      alt={user.displayName || 'User'}
+                      alt=""
                       className="w-10 h-10 rounded-full border-2 border-gray-200 flex-shrink-0"
                     />
                   ) : (
@@ -138,7 +140,7 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
                   )}
                   <div>
                     <p className="text-sm font-medium text-gray-900">
-                      {user.displayName || 'Қолданушы'}
+                      {user.displayName || t.common.user}
                     </p>
                     <p className="text-xs text-gray-500">{user.email}</p>
                   </div>
@@ -147,7 +149,7 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
                   onClick={logout}
                   className="px-3 py-2 text-sm font-medium text-gray-700 hover:text-red-600 rounded-md hover:bg-gray-50 transition-colors"
                 >
-                  Шығу
+                  {t.header.signOut}
                 </button>
               </>
             )}
@@ -159,7 +161,10 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
               <div ref={menuRef} className="relative">
                 <button
                   onClick={() => setMenuOpen(!menuOpen)}
-                  className="flex items-center gap-1.5 p-1 rounded-full hover:bg-gray-100 transition-colors"
+                  aria-label={t.header.openMenu}
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  className="flex items-center gap-1.5 p-1 min-h-11 rounded-full hover:bg-gray-100 transition-colors"
                 >
                   {avatarSmall}
                   <svg className={`w-4 h-4 text-gray-500 transition-transform ${menuOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -171,7 +176,7 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
                   <div className="absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-lg border border-gray-200 z-50 py-1">
                     <div className="px-4 py-3 border-b border-gray-100">
                       <p className="text-sm font-medium text-gray-900 truncate">
-                        {user.displayName || 'Қолданушы'}
+                        {user.displayName || t.common.user}
                       </p>
                       <p className="text-xs text-gray-500 truncate">{user.email}</p>
                     </div>
@@ -180,7 +185,7 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
                       to="/dashboard"
                       className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 active:bg-gray-100"
                     >
-                      Менің сыныптарым
+                      {t.header.myClasses}
                     </Link>
 
                     <div className="border-t border-gray-100">
@@ -188,7 +193,7 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
                         onClick={logout}
                         className="w-full text-left px-4 py-3 text-sm text-red-600 hover:bg-red-50 active:bg-red-100"
                       >
-                        Шығу
+                        {t.header.signOut}
                       </button>
                     </div>
                   </div>

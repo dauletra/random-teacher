@@ -8,6 +8,9 @@ import { ClassList } from '../components/classes/ClassList';
 import { Modal } from '../components/common/Modal';
 import type { Class } from '../types/class.types';
 import toast from 'react-hot-toast';
+import { t } from '../i18n';
+
+const T = t.dashboard;
 
 export const DashboardPage = () => {
   const { user } = useAuth();
@@ -16,30 +19,24 @@ export const DashboardPage = () => {
   const [showForm, setShowForm] = useState(false);
   const [editingClass, setEditingClass] = useState<Class | null>(null);
 
-  const handleCreate = async (name: string) => {
+  // Not awaited: the live list shows the class at once, also offline
+  const handleCreate = (name: string) => {
     if (!user) return;
-
-    try {
-      await classService.create(user.uid, name);
-      toast.success('Сынып жасалды!');
-      setShowForm(false);
-    } catch (error) {
+    setShowForm(false);
+    classService.create(user.uid, name).catch((error) => {
       console.error('Error creating class:', error);
-      toast.error('Сыныпты жасау кезінде қате кетті');
-    }
+      toast.error(T.createError);
+    });
   };
 
-  const handleUpdate = async (name: string) => {
+  const handleUpdate = (name: string) => {
     if (!editingClass) return;
-
-    try {
-      await classService.update(editingClass.id, { name });
-      toast.success('Сынып жаңарды!');
-      setEditingClass(null);
-    } catch (error) {
+    const classId = editingClass.id;
+    setEditingClass(null);
+    classService.update(classId, { name }).catch((error) => {
       console.error('Error updating class:', error);
-      toast.error('Сыныпты жаңарту кезінде қате кетті');
-    }
+      toast.error(T.updateError);
+    });
   };
 
   const handleCancel = () => {
@@ -66,14 +63,14 @@ export const DashboardPage = () => {
   return (
     <div className="min-h-[calc(100vh-4rem)] flex flex-col">
       <h1 className="text-3xl font-bold text-gray-900 mb-8">
-        Қош келдіңіз, {user?.displayName || 'Мұғалім'}!
+        {T.welcome(user?.displayName || t.common.teacher)}
       </h1>
 
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Сыныптар</h1>
+          <h1 className="text-3xl font-bold text-gray-900">{T.title}</h1>
           <p className="text-gray-600 mt-1">
-            Сыныпты және оқушыларды басқару
+            {T.subtitle}
           </p>
         </div>
         <button
@@ -93,7 +90,7 @@ export const DashboardPage = () => {
                 d="M12 4v16m8-8H4"
             />
           </svg>
-          Сыныпты жасау
+          {T.createClass}
         </button>
       </div>
 
@@ -101,13 +98,13 @@ export const DashboardPage = () => {
       <Modal
         isOpen={showForm || !!editingClass}
         onClose={handleCancel}
-        title={editingClass ? 'Сыныпты өңдеу' : 'Сынып жасау'}
+        title={editingClass ? T.editClass : T.createClass}
       >
         <ClassForm
           onSubmit={editingClass ? handleUpdate : handleCreate}
           onCancel={handleCancel}
           initialData={editingClass || undefined}
-          submitLabel={editingClass ? 'Сақтау' : 'Жасау'}
+          submitLabel={editingClass ? t.common.save : t.common.create}
         />
       </Modal>
 

@@ -3,6 +3,9 @@ import toast from 'react-hot-toast';
 import { conflictService } from '../../services/conflictService';
 import type { Student } from '../../types/student.types';
 import type { StudentConflict } from '../../types/conflict.types';
+import { t } from '../../i18n';
+
+const T = t.conflicts;
 
 interface ConflictsTabProps {
   classId: string;
@@ -26,12 +29,15 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
 
   const handleAddConflict = async () => {
     if (!selectedStudent1 || !selectedStudent2) {
-      toast.error('Таңдаңыз двух учеников');
+      toast.error(T.selectTwo);
       return;
     }
-
     if (selectedStudent1 === selectedStudent2) {
-      toast.error('Нельзя добавить конфликт ученика с самим собой');
+      toast.error(T.sameStudent);
+      return;
+    }
+    if (conflictService.hasConflict(conflicts, selectedStudent1, selectedStudent2)) {
+      toast.error(T.duplicate);
       return;
     }
 
@@ -40,14 +46,9 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
       await conflictService.addConflict(classId, selectedStudent1, selectedStudent2);
       setSelectedStudent1('');
       setSelectedStudent2('');
-      toast.success('Конфликт қосылды');
     } catch (error) {
       console.error('Error adding conflict:', error);
-      if (error instanceof Error) {
-        toast.error(error.message);
-      } else {
-        toast.error('Қате қосылдыия конфликта');
-      }
+      toast.error(T.addError);
     } finally {
       setLoading(false);
     }
@@ -56,16 +57,15 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
   const handleRemoveConflict = async (studentId1: string, studentId2: string) => {
     try {
       await conflictService.removeConflict(classId, studentId1, studentId2);
-      toast.success('Конфликт жойылды');
     } catch (error) {
       console.error('Error removing conflict:', error);
-      toast.error('Қате жойылдыия конфликта');
+      toast.error(T.removeError);
     }
   };
 
   const getStudentName = (studentId: string): string => {
     const student = students.find(s => s.id === studentId);
-    return student ? `${student.lastName} ${student.firstName}` : 'Неизвестный';
+    return student ? `${student.lastName} ${student.firstName}` : t.common.unknownStudent;
   };
 
   const getHiddenName = (studentId: string): string => {
@@ -103,23 +103,22 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
   return (
     <div className="bg-white rounded-lg shadow p-6">
       <div className="mb-6">
-        <h2 className="text-2xl font-bold text-gray-900 mb-2">Конфликты в классе</h2>
-        <p className="text-sm text-gray-600">
-          Оқушыи из конфликтной пары никогда не окажутся в одной группе при автоматическом делении
-        </p>
+        <h2 className="text-2xl font-bold text-gray-900 mb-2">{T.title}</h2>
+        <p className="text-sm text-gray-600">{T.intro}</p>
       </div>
 
       {/* Форма қосылдыия конфликта */}
       <div className="mb-8 p-4 bg-gray-50 rounded-lg">
-        <h3 className="text-sm font-medium text-gray-700 mb-3">Қосу конфликт</h3>
+        <h3 className="text-sm font-medium text-gray-700 mb-3">{T.addTitle}</h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <select
             value={selectedStudent1}
             onChange={(e) => setSelectedStudent1(e.target.value)}
-            className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            aria-label={T.firstStudent}
+            className="min-h-11 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
             disabled={loading}
           >
-            <option value="">Таңдаңыз ученика</option>
+            <option value="">{T.selectStudent}</option>
             {students.map(student => (
               <option key={student.id} value={student.id}>
                 {student.lastName} {student.firstName}
@@ -130,10 +129,11 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
           <select
             value={selectedStudent2}
             onChange={(e) => setSelectedStudent2(e.target.value)}
-            className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            aria-label={T.secondStudent}
+            className="min-h-11 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
             disabled={loading || !selectedStudent1}
           >
-            <option value="">Таңдаңыз ученика</option>
+            <option value="">{T.selectStudent}</option>
             {availableStudentsForSecond.map(student => (
               <option key={student.id} value={student.id}>
                 {student.lastName} {student.firstName}
@@ -144,9 +144,9 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
           <button
             onClick={handleAddConflict}
             disabled={loading || !selectedStudent1 || !selectedStudent2}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="min-h-11 px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
-            Қосу
+            {t.common.add}
           </button>
         </div>
       </div>
@@ -154,7 +154,7 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
       {/* Список конфликтов */}
       <div>
         <h3 className="text-sm font-medium text-gray-700 mb-3">
-          Список конфликтов ({conflicts.length})
+          {T.list(conflicts.length)}
         </h3>
 
         {conflicts.length === 0 ? (
@@ -162,10 +162,8 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
             <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
             </svg>
-            <p className="mt-2 text-gray-500">Жоқ конфликтов</p>
-            <p className="text-sm text-gray-400 mt-1">
-              Добавьте пары учеников, которые не могут работать вместе
-            </p>
+            <p className="mt-2 text-gray-500">{T.none}</p>
+            <p className="text-sm text-gray-400 mt-1">{T.noneHint}</p>
           </div>
         ) : (
           <div className="space-y-2">
@@ -190,8 +188,10 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => toggleVisibility(conflict)}
-                      className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-200 rounded transition-colors"
-                      title={isVisible ? 'Скрыть имена' : 'Показать имена'}
+                      className="min-w-11 min-h-11 flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-200 rounded transition-colors"
+                      title={isVisible ? T.hideNames : T.showNames}
+                      aria-label={isVisible ? T.hideNames : T.showNames}
+                      aria-pressed={isVisible}
                     >
                       {isVisible ? (
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -206,8 +206,9 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
                     </button>
                     <button
                       onClick={() => handleRemoveConflict(conflict.studentId1, conflict.studentId2)}
-                      className="p-2 text-red-600 hover:text-red-700 hover:bg-red-200 rounded transition-colors"
-                      title="Жою конфликт"
+                      className="min-w-11 min-h-11 flex items-center justify-center text-red-600 hover:text-red-700 hover:bg-red-200 rounded transition-colors"
+                      title={T.remove}
+                      aria-label={T.remove}
                     >
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -229,7 +230,7 @@ export const ConflictsTab: React.FC<ConflictsTabProps> = ({ classId, students })
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
             <p className="text-sm text-blue-800">
-              При делении на группы алгоритм автоматически учтет эти конфликты и разместит учеников в разные группы.
+              {T.footer}
             </p>
           </div>
         </div>

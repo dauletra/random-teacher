@@ -1,147 +1,112 @@
 import React, { useState } from 'react';
 import type { Classroom } from '../../types/classroom.types';
 import { ClassroomForm } from './ClassroomForm';
+import { Modal } from '../common/Modal';
+import { useConfirm } from '../../hooks/useConfirm';
+import { t } from '../../i18n';
 
 interface ClassroomManagementModalProps {
+  isOpen: boolean;
   classrooms: Classroom[];
   onClose: () => void;
-  onCreateClassroom: (name: string, columns: number, desksPerColumn: number[]) => Promise<void>;
-  onUpdateClassroom: (id: string, name: string, columns: number, desksPerColumn: number[]) => Promise<void>;
-  onDeleteClassroom: (id: string) => Promise<void>;
+  onCreateClassroom: (name: string, columns: number, desksPerColumn: number[]) => void;
+  onUpdateClassroom: (id: string, name: string, columns: number, desksPerColumn: number[]) => void;
+  onDeleteClassroom: (id: string) => void;
 }
 
+type Mode = { kind: 'list' } | { kind: 'create' } | { kind: 'edit'; classroom: Classroom };
+
 export const ClassroomManagementModal: React.FC<ClassroomManagementModalProps> = ({
+  isOpen,
   classrooms,
   onClose,
   onCreateClassroom,
   onUpdateClassroom,
   onDeleteClassroom,
 }) => {
-  const [mode, setMode] = useState<'list' | 'create' | 'edit'>('list');
-  const [editingClassroom, setEditingClassroom] = useState<Classroom | null>(null);
+  const confirm = useConfirm();
+  const [mode, setMode] = useState<Mode>({ kind: 'list' });
+  const toList = () => setMode({ kind: 'list' });
 
-  const handleCreate = async (name: string, columns: number, desksPerColumn: number[]) => {
-    await onCreateClassroom(name, columns, desksPerColumn);
-    setMode('list');
+  const handleClose = () => {
+    toList();
+    onClose();
   };
 
-  const handleUpdate = async (name: string, columns: number, desksPerColumn: number[]) => {
-    if (!editingClassroom) return;
-    await onUpdateClassroom(editingClassroom.id, name, columns, desksPerColumn);
-    setEditingClassroom(null);
-    setMode('list');
+  const handleDelete = async (classroom: Classroom) => {
+    const ok = await confirm({
+      title: t.classroom.deleteConfirm.title,
+      message: t.classroom.deleteConfirm.message(classroom.name),
+      confirmLabel: t.common.delete,
+    });
+    if (ok) onDeleteClassroom(classroom.id);
   };
 
-  const handleEdit = (classroom: Classroom) => {
-    setEditingClassroom(classroom);
-    setMode('edit');
-  };
-
-  const handleDelete = async (id: string) => {
-    await onDeleteClassroom(id);
-  };
-
-  const handleCancel = () => {
-    setEditingClassroom(null);
-    setMode('list');
-  };
+  const title =
+    mode.kind === 'list' ? t.classroom.manageTitle : mode.kind === 'create' ? t.classroom.createTitle : t.classroom.editTitle;
 
   return (
-    <div className="fixed inset-0 flex items-center justify-center z-50 p-4" style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}>
-      <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
-        {/* Заголовок */}
-        <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-gray-900">
-            {mode === 'list' ? 'Управление кабинетами' : mode === 'create' ? 'Жасау кабинет' : 'Өңдеу кабинет'}
-          </h2>
+    <Modal isOpen={isOpen} onClose={handleClose} title={title} maxWidth="2xl">
+      {mode.kind === 'list' ? (
+        <div className="space-y-4">
+          {classrooms.length > 0 ? (
+            <ul className="space-y-3">
+              {classrooms.map((classroom) => (
+                <li
+                  key={classroom.id}
+                  className="flex flex-wrap items-center justify-between gap-2 p-4 bg-gray-50 rounded-lg border border-gray-200"
+                >
+                  <div>
+                    <h3 className="font-semibold text-gray-900">{classroom.name}</h3>
+                    <p className="text-sm text-gray-600">
+                      {t.classroom.summary(classroom.columns, classroom.desksPerColumn.reduce((a, b) => a + b, 0))}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setMode({ kind: 'edit', classroom })}
+                      aria-label={`${t.common.edit}: ${classroom.name}`}
+                      className="min-h-11 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-100 transition-colors"
+                    >
+                      {t.common.edit}
+                    </button>
+                    <button
+                      onClick={() => handleDelete(classroom)}
+                      aria-label={`${t.common.delete}: ${classroom.name}`}
+                      className="min-h-11 px-3 py-1.5 text-sm text-red-600 border border-red-300 rounded-md hover:bg-red-50 transition-colors"
+                    >
+                      {t.common.delete}
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-center text-gray-500 py-8">{t.classroom.noClassrooms}</p>
+          )}
+
           <button
-            onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 transition-colors"
+            onClick={() => setMode({ kind: 'create' })}
+            className="w-full min-h-11 px-4 py-3 bg-indigo-600 text-white font-medium rounded-lg hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2"
           >
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
+            {t.classroom.newClassroom}
           </button>
         </div>
-
-        {/* Контент */}
-        <div className="flex-1 overflow-y-auto p-6">
-          {mode === 'list' ? (
-            <div className="space-y-4">
-              {/* Список кабинетов */}
-              {classrooms.length > 0 ? (
-                <div className="space-y-3">
-                  {classrooms.map((classroom) => (
-                    <div
-                      key={classroom.id}
-                      className="flex items-center justify-between p-4 bg-gray-50 rounded-lg border border-gray-200 hover:border-gray-300 transition-colors"
-                    >
-                      <div>
-                        <h3 className="font-semibold text-gray-900">{classroom.name}</h3>
-                        <p className="text-sm text-gray-600">
-                          {classroom.columns} {classroom.columns === 1 ? 'колонка' : classroom.columns < 5 ? 'колонки' : 'колонок'}, {' '}
-                          {classroom.desksPerColumn.reduce((a, b) => a + b, 0)} {classroom.desksPerColumn.reduce((a, b) => a + b, 0) === 1 ? 'парта' : 'парт'}
-                        </p>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => handleEdit(classroom)}
-                          className="px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-100 transition-colors"
-                        >
-                          ✏️ Өңдеу
-                        </button>
-                        <button
-                          onClick={() => {
-                            if (confirm(`Жою кабинет "${classroom.name}"?`)) {
-                              handleDelete(classroom.id);
-                            }
-                          }}
-                          className="px-3 py-1.5 text-sm text-red-600 border border-red-300 rounded-md hover:bg-red-50 transition-colors"
-                        >
-                          🗑️ Жою
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-12">
-                  <p className="text-gray-500 mb-4">Жоқ жасалдыных кабинетов</p>
-                </div>
-              )}
-
-              {/* Кнопка жасалдыия */}
-              <button
-                onClick={() => setMode('create')}
-                className="w-full px-4 py-3 bg-indigo-600 text-white font-medium rounded-lg hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2"
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                </svg>
-                Жасау новый кабинет
-              </button>
-            </div>
-          ) : (
-            <ClassroomForm
-              classroom={editingClassroom || undefined}
-              onSubmit={mode === 'create' ? handleCreate : handleUpdate}
-              onCancel={handleCancel}
-            />
-          )}
-        </div>
-
-        {/* Футер (только для режима списка) */}
-        {mode === 'list' && (
-          <div className="px-6 py-4 border-t border-gray-200 flex justify-end">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
-            >
-              Жабу
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+      ) : (
+        <ClassroomForm
+          key={mode.kind === 'edit' ? mode.classroom.id : 'new'}
+          classroom={mode.kind === 'edit' ? mode.classroom : undefined}
+          onSubmit={(name, columns, desksPerColumn) => {
+            if (mode.kind === 'edit') onUpdateClassroom(mode.classroom.id, name, columns, desksPerColumn);
+            else onCreateClassroom(name, columns, desksPerColumn);
+            toList();
+          }}
+          onCancel={toList}
+        />
+      )}
+    </Modal>
   );
 };

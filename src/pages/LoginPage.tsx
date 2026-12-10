@@ -1,6 +1,7 @@
 import { GoogleLoginButton } from '../components/auth/GoogleLoginButton';
 import { useAuth } from '../hooks/useAuth';
 import { Navigate } from 'react-router-dom';
+import { t } from '../i18n';
 
 export const LoginPage = () => {
   const { user, loading } = useAuth();
@@ -41,7 +42,7 @@ export const LoginPage = () => {
               Random Teacher
             </h1>
             <p className="text-gray-600">
-              Мұғалімдерге арналған рандомайзар
+              {t.login.tagline}
             </p>
           </div>
 
@@ -51,14 +52,14 @@ export const LoginPage = () => {
 
           <div className="mt-6 text-center">
             <p className="text-sm text-gray-500">
-              Google аккаунтыңыз арқылы кіріңіз
+              {t.login.signInHint}
             </p>
           </div>
         </div>
 
         <div className="mt-8 text-center">
           <p className="text-sm text-gray-600">
-            Сыныптарды, оқушыларды және сабақ журналын бір жерден басқарыңыз
+            {t.login.pitch}
           </p>
         </div>
       </div>

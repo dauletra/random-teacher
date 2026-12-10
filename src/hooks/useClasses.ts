@@ -4,6 +4,7 @@ import { db } from '../config/firebase';
 import type { Class } from '../types/class.types';
 import { useAuth } from './useAuth';
 import { COLLECTIONS } from '../utils/firestore';
+import { t } from '../i18n';
 
 export const useClasses = () => {
   const { user } = useAuth();
@@ -41,7 +42,7 @@ export const useClasses = () => {
       },
       (err) => {
         console.error('Error fetching classes:', err);
-        setError('Ошибка загрузки классов');
+        setError(t.loadErrors.classesLoad);
         setLoading(false);
       }
     );

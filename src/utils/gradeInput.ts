@@ -37,3 +37,37 @@ export const parseGradeInput = (value: string | undefined): ParsedGradeInput => 
   if (sanitized === ABSENT_MARK) return { kind: 'absent' };
   return { kind: 'grade', grade: parseInt(sanitized, 10) };
 };
+
+/** What a grade cell holds now: saved grade and attendance (undefined = not set). */
+export interface GradeCell {
+  grade?: number;
+  isPresent?: boolean;
+}
+
+export type GradeChange =
+  | { kind: 'invalid' }
+  | { kind: 'unchanged' }
+  | { kind: 'remove' }
+  | { kind: 'absent' }
+  | { kind: 'grade'; grade: number };
+
+/**
+ * What saving the typed value would change: a grade (also marks present),
+ * "н" (absent, grade removed) or empty (grade removed). Nothing is written for
+ * a value equal to what is already saved.
+ */
+export const planGradeChange = (input: string, current: GradeCell): GradeChange => {
+  const parsed = parseGradeInput(input);
+  switch (parsed.kind) {
+    case 'invalid':
+      return { kind: 'invalid' };
+    case 'empty':
+      return current.grade === undefined ? { kind: 'unchanged' } : { kind: 'remove' };
+    case 'absent':
+      return current.isPresent === false && current.grade === undefined ? { kind: 'unchanged' } : { kind: 'absent' };
+    case 'grade':
+      return current.grade === parsed.grade && current.isPresent !== false
+        ? { kind: 'unchanged' }
+        : { kind: 'grade', grade: parsed.grade };
+  }
+};

@@ -1,6 +1,7 @@
 import type { Class } from '../../types/class.types';
 import type { Journal } from '../../types/journal.types';
 import { ClassCard } from './ClassCard';
+import { t } from '../../i18n';
 
 interface ClassListProps {
   classes: Class[];
@@ -28,10 +29,10 @@ export const ClassList = ({ classes, journalsByClass, onCreateClick }: ClassList
           </svg>
         </div>
         <h3 className="text-lg font-medium text-gray-900 mb-2">
-          Сыныптар жоқ
+          {t.dashboard.noClasses}
         </h3>
         <p className="text-gray-600">
-          Жұмысты бастау үшін алғашқы сыныбыңызды ашыңыз
+          {t.dashboard.noClassesHint}
         </p>
       </div>
     );
@@ -69,7 +70,7 @@ export const ClassList = ({ classes, journalsByClass, onCreateClick }: ClassList
             </svg>
           </div>
           <span className="text-sm font-medium text-gray-600 group-hover:text-indigo-600 transition-colors">
-            Сынып жасау
+            {t.dashboard.createClass}
           </span>
         </button>
       )}

@@ -1,6 +1,7 @@
 import type { Student } from '../types/student.types';
 import type { StudentConflict } from '../types/conflict.types';
 import { conflictService } from './conflictService';
+import { t } from '../i18n';
 
 export interface GroupResult {
   id: number;
@@ -32,7 +33,7 @@ const divideIntoGroups = (
   // Создаем пустые группы
   const resultGroups: GroupResult[] = Array.from({ length: numGroups }, (_, i) => ({
     id: i + 1,
-    name: `Группа ${i + 1}`,
+    name: t.groups.groupName(i + 1),
     studentIds: [],
   }));
 

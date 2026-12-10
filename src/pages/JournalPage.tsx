@@ -7,11 +7,14 @@ import { GradesTab } from '../components/lesson/GradesTab';
 import { RandomizerTab } from '../components/lesson/RandomizerTab';
 import { SeatingTab } from '../components/lesson/SeatingTab';
 import { GroupsTab } from '../components/lesson/GroupsTab';
-import { ConfirmModal } from '../components/common/ConfirmModal';
 import { LessonToolbar } from '../components/lesson/LessonToolbar';
 import { StudentBottomSheet } from '../components/lesson/StudentBottomSheet';
 import { sanitizeGradeInput } from '../utils/gradeInput';
-import { notifyGradeOutcome } from '../utils/gradeMessages';
+import { commitGradeInput } from '../utils/gradeEntry';
+import { useConfirm } from '../hooks/useConfirm';
+import { t } from '../i18n';
+
+const T = t.journal;
 import { lessonRecordId } from '../utils/ids';
 import { EMPTY_RECORDS, gradeText, withLesson } from '../utils/journalRecords';
 import { useJournalData } from '../hooks/useJournalData';
@@ -24,12 +27,12 @@ const isToday = (date: Timestamp): boolean => {
   return today.getTime() === lessonDate.getTime();
 };
 
-const formatDate = (date: Timestamp): string =>
-  date.toDate().toLocaleDateString('kk-KZ', { day: '2-digit', month: '2-digit', year: '2-digit' });
+const formatDate = (date: Timestamp): string => t.dates.short(date.toDate());
 
 export const JournalPage = () => {
   const { journalId } = useParams<{ journalId: string }>();
   const navigate = useNavigate();
+  const confirm = useConfirm();
 
   // One live source for the sidebar, the mobile sheet and the grades table
   const { journal, journalStatus, retry, className, students, savedLessons, records, loading } =
@@ -58,7 +61,6 @@ export const JournalPage = () => {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'randomizer' | 'seating' | 'group' | 'allGrades'>('randomizer');
   const [showLessonMenu, setShowLessonMenu] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showBottomSheet, setShowBottomSheet] = useState(false);
 
   // Close menu on click outside
@@ -88,35 +90,37 @@ export const JournalPage = () => {
 
   const handleDeleteLesson = async () => {
     if (!currentLesson || !today) return;
+    setShowLessonMenu(false);
+
+    const ok = await confirm({
+      title: T.deleteLessonConfirm.title,
+      message: T.deleteLessonConfirm.message(formatDate(currentLesson.date)),
+      description: T.deleteLessonConfirm.description,
+      confirmLabel: t.common.delete,
+    });
+    if (!ok) return;
 
     // Today stays listed (empty); otherwise move to the newer neighbour
     const deletingToday = currentLesson.id === today.id;
     const neighbour = lessons[currentLessonIndex - 1] ?? lessons[currentLessonIndex + 1];
     setSelectedLessonId(deletingToday ? today.id : neighbour?.id ?? today.id);
-    setShowDeleteModal(false);
-    setShowLessonMenu(false);
 
     try {
       await lessonService.delete(currentLesson.id);
-      toast.success('Сабақ жойылды');
     } catch (error) {
       console.error('Error deleting lesson:', error);
-      toast.error('Сабақты жою кезінде қате кетті');
+      toast.error(T.lessonDeleteError);
     }
   };
 
-  const handleToggleAttendance = async (studentId: string) => {
+  // The icon itself shows the new state, so there is no message on success
+  const handleToggleAttendance = (studentId: string) => {
     if (!currentLesson) return;
-
     const newStatus = !(attendance.get(studentId) ?? true);
-
-    try {
-      await lessonService.setAttendance(currentLesson, studentId, newStatus);
-      toast.success(newStatus ? 'Оқушы сабақта деп белгіленді' : 'Оқушы сабақта жоқ деп белгіленді');
-    } catch (error) {
+    lessonService.setAttendance(currentLesson, studentId, newStatus).catch((error) => {
       console.error('Error updating attendance:', error);
-      toast.error('Сабаққа қатысуды жаңарту мүмкін емес');
-    }
+      toast.error(T.attendanceError);
+    });
   };
 
   const handleGradeChange = (studentId: string, value: string) => {
@@ -127,31 +131,23 @@ export const JournalPage = () => {
     setDrafts(prev => new Map(prev).set(key, sanitized));
   };
 
-  const handleSaveGrade = async (studentId: string) => {
+  const handleSaveGrade = (studentId: string) => {
     if (!currentLesson) return;
 
     const key = lessonRecordId(currentLesson.id, studentId);
     const draft = drafts.get(key);
     if (draft === undefined) return; // nothing typed
 
-    try {
-      const outcome = await lessonService.applyGradeInput(currentLesson, studentId, draft, {
-        grade: grades.get(studentId)?.grade,
-        isPresent: attendance.get(studentId),
-      });
-      notifyGradeOutcome(outcome);
-    } catch (error) {
-      console.error('Error saving grade:', error);
-      toast.error('Сақтау кезінде қате кетті');
-    } finally {
-      // Drop the draft unless the teacher has already typed something newer
-      setDrafts(prev => {
-        if (prev.get(key) !== draft) return prev;
-        const next = new Map(prev);
-        next.delete(key);
-        return next;
-      });
-    }
+    commitGradeInput(currentLesson, studentId, draft, {
+      grade: grades.get(studentId)?.grade,
+      isPresent: attendance.get(studentId),
+    });
+    // The live records already hold the new value (latency compensation)
+    setDrafts(prev => {
+      const next = new Map(prev);
+      next.delete(key);
+      return next;
+    });
   };
 
   if (loading) {
@@ -167,22 +163,22 @@ export const JournalPage = () => {
     return (
       <div className="text-center py-12 px-4">
         <p className="text-red-600 font-medium">
-          {canRetry ? 'Журнал жүктелмеді' : 'Журнал табылмады'}
+          {canRetry ? T.loadFailed : T.notFound}
         </p>
         {canRetry && (
           <>
-            <p className="text-sm text-gray-600 mt-2">Интернетке қосылуды тексеріп, қайталап көріңіз.</p>
+            <p className="text-sm text-gray-600 mt-2">{T.checkConnection}</p>
             <button
               onClick={retry}
               className="mt-4 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700"
             >
-              Қайталау
+              {t.common.retry}
             </button>
           </>
         )}
         <div className="mt-4">
           <button onClick={() => navigate('/dashboard')} className="text-sm text-indigo-600 hover:underline">
-            Басты бетке
+            {t.common.home}
           </button>
         </div>
       </div>
@@ -248,6 +244,7 @@ export const JournalPage = () => {
               const isPresent = isStudentPresent(student.id);
               const gradeInput = gradeInputs.get(student.id) || '';
               const savedGrade = currentGrade(student.id);
+              const studentName = `${student.lastName} ${student.firstName}`;
 
               return (
                 <div
@@ -258,21 +255,27 @@ export const JournalPage = () => {
                       : 'bg-gray-50'
                   }`}
                 >
-                  {/* Attendance Toggle */}
+                  {/* Attendance toggle: a 36px target around the 20px mark */}
                   <button
                     onClick={() => handleToggleAttendance(student.id)}
-                    className={`w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center transition-colors ${
-                      isPresent
-                        ? 'border-green-400 bg-green-50 hover:bg-green-100'
-                        : 'border-red-400 bg-red-50 hover:bg-red-100'
-                    }`}
-                    title={isPresent ? 'Отметить отсутствующим' : 'Отметить присутствующим'}
+                    className="w-9 h-9 -m-1 flex-shrink-0 flex items-center justify-center rounded-full group"
+                    title={isPresent ? T.markAbsent(studentName) : T.markPresent(studentName)}
+                    aria-label={isPresent ? T.markAbsent(studentName) : T.markPresent(studentName)}
+                    aria-pressed={!isPresent}
                   >
-                    {!isPresent && (
-                      <svg className="w-3 h-3 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" />
-                      </svg>
-                    )}
+                    <span
+                      className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
+                        isPresent
+                          ? 'border-green-400 bg-green-50 group-hover:bg-green-100'
+                          : 'border-red-400 bg-red-50 group-hover:bg-red-100'
+                      }`}
+                    >
+                      {!isPresent && (
+                        <svg className="w-3 h-3 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      )}
+                    </span>
                   </button>
 
                   {/* Student Name */}
@@ -288,6 +291,9 @@ export const JournalPage = () => {
                     value={gradeInput}
                     onChange={(e) => handleGradeChange(student.id, e.target.value)}
                     onBlur={() => handleSaveGrade(student.id)}
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                    aria-label={T.gradeFor(studentName)}
+                    inputMode="numeric"
                     disabled={!isPresent}
                     placeholder="-"
                     className={`w-10 px-2 py-1 text-sm text-center border rounded-md transition-colors ${
@@ -312,7 +318,7 @@ export const JournalPage = () => {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
             </svg>
-            <span>Журналды баптау</span>
+            <span>{T.settings}</span>
           </button>
         </div>
       </div>
@@ -329,7 +335,9 @@ export const JournalPage = () => {
                 <button
                   onClick={handlePrevLesson}
                   disabled={currentLessonIndex >= lessons.length - 1}
-                  className="p-1.5 md:p-2 rounded-lg hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                  aria-label={T.prevLesson}
+                  title={T.prevLesson}
+                  className="min-w-11 min-h-11 flex items-center justify-center rounded-lg hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -338,7 +346,7 @@ export const JournalPage = () => {
 
                 <div className="text-center">
                   {isToday(currentLesson.date) && (
-                    <p className="text-xs md:text-sm text-indigo-600 font-medium">Бүгін</p>
+                    <p className="text-xs md:text-sm text-indigo-600 font-medium">{T.today}</p>
                   )}
                   <p className="text-lg md:text-2xl font-bold text-gray-900">
                     {formatDate(currentLesson.date)}
@@ -349,7 +357,9 @@ export const JournalPage = () => {
                   <button
                     onClick={handleNextLesson}
                     disabled={currentLessonIndex <= 0}
-                    className="p-1.5 md:p-2 rounded-lg hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                    aria-label={T.nextLesson}
+                    title={T.nextLesson}
+                    className="min-w-11 min-h-11 flex items-center justify-center rounded-lg hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -363,7 +373,10 @@ export const JournalPage = () => {
                         e.stopPropagation();
                         setShowLessonMenu(!showLessonMenu);
                       }}
-                      className="p-1.5 md:p-2 rounded-lg hover:bg-gray-100"
+                      aria-label={T.lessonMenu}
+                      aria-haspopup="menu"
+                      aria-expanded={showLessonMenu}
+                      className="min-w-11 min-h-11 flex items-center justify-center rounded-lg hover:bg-gray-100"
                     >
                       <svg className="w-4 h-4 md:w-5 md:h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
@@ -376,16 +389,13 @@ export const JournalPage = () => {
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
-                          onClick={() => {
-                            setShowDeleteModal(true);
-                            setShowLessonMenu(false);
-                          }}
-                          className="w-full px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50 rounded-lg flex items-center gap-2"
+                          onClick={handleDeleteLesson}
+                          className="w-full min-h-11 px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50 rounded-lg flex items-center gap-2"
                         >
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                           </svg>
-                          Сабақты жою
+                          {T.deleteLesson}
                         </button>
                       </div>
                     )}
@@ -405,7 +415,7 @@ export const JournalPage = () => {
                       : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
                   }`}
                 >
-                  Рандомайзер
+                  {T.tabs.randomizer}
                 </button>
                 <button
                   onClick={() => setActiveTab('seating')}
@@ -415,7 +425,7 @@ export const JournalPage = () => {
                       : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
                   }`}
                 >
-                  Отырғызу
+                  {T.tabs.seating}
                 </button>
                 <button
                   onClick={() => setActiveTab('group')}
@@ -425,7 +435,7 @@ export const JournalPage = () => {
                       : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
                   }`}
                 >
-                  Топтар
+                  {T.tabs.groups}
                 </button>
                 <button
                   onClick={() => setActiveTab('allGrades')}
@@ -435,7 +445,7 @@ export const JournalPage = () => {
                       : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
                   }`}
                 >
-                  Барлық бағалар
+                  {T.tabs.allGrades}
                 </button>
               </nav>
             </div>
@@ -498,7 +508,7 @@ export const JournalPage = () => {
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
           </svg>
-          <span>Оқушылар ({students.length})</span>
+          <span>{T.students(students.length)}</span>
           {absentCount > 0 && (
             <span className="bg-red-100 text-red-700 text-xs font-medium px-1.5 py-0.5 rounded-full">
               -{absentCount}
@@ -524,17 +534,6 @@ export const JournalPage = () => {
       />
 
       {/* Delete Lesson Modal */}
-      <ConfirmModal
-        isOpen={showDeleteModal}
-        onConfirm={handleDeleteLesson}
-        onCancel={() => setShowDeleteModal(false)}
-        title="Сабақты жою керек пе?"
-        message={`${currentLesson ? formatDate(currentLesson.date) : ''} күнгі сабақты жойғыңыз келе ме?`}
-        description="Осы сабақтың барлық бағалары мен қатысулары жойылады. Бұл әрекетті қайта қалпына келтіру мүмкін емес."
-        confirmLabel="Жою"
-        cancelLabel="Кері қайту"
-        variant="danger"
-      />
     </div>
   );
 };

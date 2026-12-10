@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
+import { t } from '../../i18n';
+
+const T = t.timer;
 
 interface TimerProps {
   className?: string;
@@ -23,7 +26,6 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
         setTimeLeft(prev => {
           if (prev <= 1) {
             setMode('completed');
-            toast.success('⏰ Уақыт вышло!', { duration: 5000 });
             if (intervalRef.current) clearInterval(intervalRef.current);
             return 0;
           }
@@ -40,7 +42,7 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
   const handleStart = () => {
     const totalSeconds = minutes * 60 + seconds;
     if (totalSeconds === 0) {
-      toast.error('Установите время больше 0');
+      toast.error(T.setPositive);
       return;
     }
     setTimeLeft(totalSeconds);
@@ -80,12 +82,12 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
       <button
         onClick={() => setMode('setup')}
         className={`px-3 py-1.5 text-sm font-medium text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors flex items-center gap-1.5 ${className}`}
-        title="Таймер"
+        title={T.title}
       >
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
-        Таймер
+        {T.title}
       </button>
     );
   }
@@ -101,6 +103,7 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
           type="number"
           value={minutes}
           onChange={(e) => setMinutes(Math.max(0, Math.min(99, parseInt(e.target.value) || 0)))}
+          aria-label={T.minutes}
           className="w-12 text-sm text-center border border-gray-300 rounded px-1 py-0.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           min="0"
           max="99"
@@ -110,6 +113,7 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
           type="number"
           value={seconds}
           onChange={(e) => setSeconds(Math.max(0, Math.min(59, parseInt(e.target.value) || 0)))}
+          aria-label={T.seconds}
           className="w-12 text-sm text-center border border-gray-300 rounded px-1 py-0.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           min="0"
           max="59"
@@ -118,12 +122,13 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
           onClick={handleStart}
           className="px-2 py-0.5 bg-indigo-600 text-white text-sm rounded hover:bg-indigo-700 transition-colors"
         >
-          Старт
+          {T.start}
         </button>
         <button
           onClick={handleClose}
           className="text-gray-400 hover:text-gray-600 transition-colors"
-          title="Жабу"
+          title={t.common.close}
+          aria-label={t.common.close}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -152,7 +157,8 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
           <button
             onClick={handlePause}
             className="p-1.5 md:p-2 text-indigo-700 hover:bg-indigo-100 rounded-lg transition-colors"
-            title="Пауза"
+            title={T.pause}
+            aria-label={T.pause}
           >
             <svg className="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 9v6m4-6v6" />
@@ -162,7 +168,8 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
           <button
             onClick={handleResume}
             className="p-1.5 md:p-2 text-amber-700 hover:bg-amber-100 rounded-lg transition-colors"
-            title="Жалғастыру"
+            title={T.resume}
+            aria-label={T.resume}
           >
             <svg className="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
@@ -172,7 +179,8 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
         <button
           onClick={handleReset}
           className="p-1.5 md:p-2 text-gray-400 hover:bg-gray-100 rounded-lg transition-colors"
-          title="Ысыру"
+          title={T.reset}
+          aria-label={T.reset}
         >
           <svg className="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -181,7 +189,8 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
         <button
           onClick={handleClose}
           className="p-1.5 md:p-2 text-gray-400 hover:bg-gray-100 rounded-lg transition-colors"
-          title="Жабу"
+          title={t.common.close}
+          aria-label={t.common.close}
         >
           <svg className="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -194,21 +203,22 @@ export const Timer: React.FC<TimerProps> = ({ className = '', onModeChange }) =>
   // Completed state - show completion message
   if (mode === 'completed') {
     return (
-      <div className={`flex items-center gap-2 px-3 py-1.5 bg-green-50 border border-green-300 rounded-md ${className}`}>
+      <div role="alert" className={`flex items-center gap-2 px-3 py-1.5 bg-green-50 border border-green-300 rounded-md ${className}`}>
         <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
-        <span className="text-sm font-medium text-green-900">Уақыт вышло!</span>
+        <span className="text-sm font-medium text-green-900">{T.timeUp}</span>
         <button
           onClick={handleReset}
           className="px-2 py-0.5 bg-green-600 text-white text-sm rounded hover:bg-green-700 transition-colors"
         >
-          Заново
+          {T.again}
         </button>
         <button
           onClick={handleClose}
           className="text-gray-400 hover:text-gray-600 transition-colors"
-          title="Жабу"
+          title={t.common.close}
+          aria-label={t.common.close}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

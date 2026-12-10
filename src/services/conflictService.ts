@@ -25,12 +25,12 @@ class ConflictService {
 
   async addConflict(classId: string, studentId1: string, studentId2: string): Promise<void> {
     if (studentId1 === studentId2) {
-      throw new Error('Оқушыны өзімен жұптауға болмайды');
+      throw new Error('A student cannot conflict with themselves');
     }
 
     const conflicts = await this.getByClassId(classId);
     if (this.hasConflict(conflicts, studentId1, studentId2)) {
-      throw new Error('Бұл жұп тізімде бар');
+      throw new Error('This pair is already listed');
     }
 
     // arrayUnion avoids read-modify-write races between tabs/devices

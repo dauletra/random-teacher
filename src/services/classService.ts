@@ -10,8 +10,9 @@ import {
   where,
 } from '../utils/firestore';
 import { journalChildRefs } from './cascade';
+import { t } from '../i18n';
 
-export const DEFAULT_JOURNAL_NAME = 'Жалпы журнал';
+export const DEFAULT_JOURNAL_NAME = t.classSettings.defaultJournal;
 
 export const classService = {
   /** Creates the class and its default journal atomically. */
