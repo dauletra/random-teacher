@@ -6,6 +6,7 @@ import {
   query,
   getDocs,
   doc,
+  writeBatch,
 } from 'firebase/firestore';
 import type { Lesson, Attendance, Grade } from '../types/lesson.types';
 import {
@@ -83,8 +84,20 @@ export const lessonService = {
     );
   },
 
+  /** Deletes the lesson together with its attendance and grades in one atomic batch. */
   async delete(lessonId: string): Promise<void> {
-    await deleteDocument(COLLECTIONS.LESSONS, lessonId);
+    const [attendanceSnap, gradesSnap] = await Promise.all([
+      getDocs(query(collection(db, COLLECTIONS.ATTENDANCE), where('lessonId', '==', lessonId))),
+      getDocs(query(collection(db, COLLECTIONS.GRADES), where('lessonId', '==', lessonId))),
+    ]);
+
+    // One lesson holds at most ~2 records per student, far below the 500-write batch limit.
+    const batch = writeBatch(db);
+    attendanceSnap.docs.forEach(d => batch.delete(d.ref));
+    gradesSnap.docs.forEach(d => batch.delete(d.ref));
+    batch.delete(doc(db, COLLECTIONS.LESSONS, lessonId));
+    await batch.commit();
+
     // Invalidate attendance and grades cache for this lesson
     cache.delete(cacheKeys.attendance(lessonId));
     cache.delete(cacheKeys.grades(lessonId));

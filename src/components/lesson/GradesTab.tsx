@@ -4,6 +4,7 @@ import { Timestamp } from 'firebase/firestore';
 import toast from 'react-hot-toast';
 import type { Student } from '../../types/student.types';
 import type { Lesson, Grade } from '../../types/lesson.types';
+import { ABSENT_MARK, parseGradeInput, sanitizeGradeInput } from '../../utils/gradeInput';
 
 interface GradesTabProps {
   journalId: string;
@@ -174,7 +175,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ journalId, students }) => 
     // If student was absent, show 'н' in input
     if (isPresent === false) {
       setEditingCell({ studentId, lessonId });
-      setEditValue('н');
+      setEditValue(ABSENT_MARK);
       return;
     }
 
@@ -183,28 +184,8 @@ export const GradesTab: React.FC<GradesTabProps> = ({ journalId, students }) => 
   };
 
   const handleEditChange = (value: string) => {
-    // Allow empty string
-    if (value === '') {
-      setEditValue(value);
-      return;
-    }
-
-    // Allow 'н' (absent marker)
-    if (value.toLowerCase() === 'н') {
-      setEditValue('н');
-      return;
-    }
-
-    // Check if value contains only digits
-    if (!/^\d+$/.test(value)) {
-      return;
-    }
-
-    // Parse and validate range 1-10
-    const numValue = parseInt(value, 10);
-    if (numValue >= 1 && numValue <= 10) {
-      setEditValue(value);
-    }
+    const sanitized = sanitizeGradeInput(value);
+    if (sanitized !== null) setEditValue(sanitized);
   };
 
   const handleSaveGrade = async (studentId: string, lessonId: string) => {
@@ -216,9 +197,11 @@ export const GradesTab: React.FC<GradesTabProps> = ({ journalId, students }) => 
     const lessonData = lessonsData[lessonDataIndex];
     const existingGrade = lessonData.grades.get(studentId);
 
+    const parsed = parseGradeInput(editValue);
+
     try {
       // If grade is empty, delete it if it exists
-      if (!editValue || editValue.trim() === '') {
+      if (parsed.kind === 'empty') {
         if (existingGrade) {
           await lessonService.deleteGrade(existingGrade.id);
 
@@ -233,7 +216,7 @@ export const GradesTab: React.FC<GradesTabProps> = ({ journalId, students }) => 
           setLessonsData(newLessonsData);
           toast.success('Баға жойылдыа');
         }
-      } else if (editValue === 'н') {
+      } else if (parsed.kind === 'absent') {
         // Mark as absent and remove grade
         await lessonService.markAttendance(lessonId, studentId, false);
 
@@ -256,13 +239,13 @@ export const GradesTab: React.FC<GradesTabProps> = ({ journalId, students }) => 
         setLessonsData(newLessonsData);
         toast.success('Оқушы отмечен отсутствующим');
       } else {
-        const grade = parseInt(editValue, 10);
-        if (isNaN(grade) || grade < 1 || grade > 10) {
+        if (parsed.kind === 'invalid') {
           toast.error('Баға должна быть от 1 до 10');
           setEditingCell(null);
           setEditValue('');
           return;
         }
+        const { grade } = parsed;
 
         // Mark as present when adding grade
         await lessonService.markAttendance(lessonId, studentId, true);

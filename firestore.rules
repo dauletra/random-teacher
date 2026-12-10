@@ -1,70 +1,123 @@
 rules_version = '2';
 
+// Every record belongs to the teacher who owns its class.
+// Child documents do not store teacherId yet, so ownership is resolved by
+// following parent links: grade/attendance -> lesson -> journal -> class.
+// Stage 1 of the audit plan denormalizes teacherId to drop these get() chains.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
     function isAuthenticated() {
       return request.auth != null;
     }
 
+    function docPath(collection, id) {
+      return /databases/$(database)/documents/$(collection)/$(id);
+    }
+
+    function ownsClass(classId) {
+      return isAuthenticated()
+        && classId is string
+        && get(docPath('classes', classId)).data.teacherId == request.auth.uid;
+    }
+
+    function ownsJournal(journalId) {
+      return journalId is string
+        && ownsClass(get(docPath('journals', journalId)).data.classId);
+    }
+
+    function ownsLesson(lessonId) {
+      return lessonId is string
+        && ownsJournal(get(docPath('lessons', lessonId)).data.journalId);
+    }
+
+    function isValidGrade(data) {
+      return data.grade is int && data.grade >= 1 && data.grade <= 10;
+    }
+
     match /classes/{classId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.teacherId == request.auth.uid;
-      allow update, delete: if isAuthenticated() && resource.data.teacherId == request.auth.uid;
+      allow read: if isAuthenticated()
+        && (resource == null || resource.data.teacherId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.teacherId == request.auth.uid;
+      allow update: if isAuthenticated()
+        && resource.data.teacherId == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid;
+      allow delete: if isAuthenticated()
+        && resource.data.teacherId == request.auth.uid;
     }
 
     match /students/{studentId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated();
+      allow read, delete: if ownsClass(resource.data.classId);
+      allow create: if ownsClass(request.resource.data.classId);
+      allow update: if ownsClass(resource.data.classId)
+        && ownsClass(request.resource.data.classId);
     }
 
     match /journals/{journalId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated();
+      allow read, delete: if ownsClass(resource.data.classId);
+      allow create: if ownsClass(request.resource.data.classId);
+      allow update: if ownsClass(resource.data.classId)
+        && ownsClass(request.resource.data.classId);
     }
 
     match /journalStudents/{journalStudentId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated();
+      allow read, delete: if ownsJournal(resource.data.journalId);
+      allow create, update: if ownsJournal(request.resource.data.journalId)
+        && journalStudentId == request.resource.data.journalId + '_' + request.resource.data.studentId;
     }
 
     match /lessons/{lessonId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated();
+      allow read, delete: if ownsJournal(resource.data.journalId);
+      allow create: if ownsJournal(request.resource.data.journalId);
+      allow update: if ownsJournal(resource.data.journalId)
+        && ownsJournal(request.resource.data.journalId);
     }
 
     match /attendance/{attendanceId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated();
+      allow read, delete: if ownsLesson(resource.data.lessonId);
+      allow create: if ownsLesson(request.resource.data.lessonId);
+      allow update: if ownsLesson(resource.data.lessonId)
+        && ownsLesson(request.resource.data.lessonId);
     }
 
     match /grades/{gradeId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated();
+      allow read, delete: if ownsLesson(resource.data.lessonId);
+      allow create: if ownsLesson(request.resource.data.lessonId)
+        && isValidGrade(request.resource.data);
+      allow update: if ownsLesson(resource.data.lessonId)
+        && ownsLesson(request.resource.data.lessonId)
+        && isValidGrade(request.resource.data);
     }
 
     match /classrooms/{classroomId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.teacherId == request.auth.uid;
-      allow update, delete: if isAuthenticated() && resource.data.teacherId == request.auth.uid;
+      allow read: if isAuthenticated()
+        && (resource == null || resource.data.teacherId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.teacherId == request.auth.uid;
+      allow update: if isAuthenticated()
+        && resource.data.teacherId == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid;
+      allow delete: if isAuthenticated()
+        && resource.data.teacherId == request.auth.uid;
     }
 
     match /seatingArrangements/{seatingId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.teacherId == request.auth.uid;
-      allow update, delete: if isAuthenticated() && resource.data.teacherId == request.auth.uid;
+      allow read: if isAuthenticated()
+        && (resource == null || resource.data.teacherId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.teacherId == request.auth.uid;
+      allow update: if isAuthenticated()
+        && resource.data.teacherId == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid;
+      allow delete: if isAuthenticated()
+        && resource.data.teacherId == request.auth.uid;
     }
 
+    // Document ID is the classId.
     match /conflicts/{classId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated();
+      allow read, write: if ownsClass(classId);
     }
 
     match /{document=**} {

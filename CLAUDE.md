@@ -43,7 +43,15 @@ npm preview
 
 # Линтинг кода
 npm run lint
+
+# Юнит-тесты (Vitest)
+npm test
+
+# Тесты правил Firestore (поднимает эмулятор, нужен Java)
+npm run test:rules
 ```
+
+Правила Firestore (`firestore.rules`) проверяют владельца через цепочку родителей: grade/attendance → lesson → journal → class.teacherId. Любой новый запрос из приложения сначала добавляй в `tests/rules/firestore.rules.test.ts`. Запросы по `documentId() in [...]` отклоняются целиком, если среди ID есть удалённый документ, поэтому учеников журнала загружай по `classId`.
 
 ## Конфигурация
 Проект использует Firebase для бэкенда. Настройки находятся в `.env` файле (см. `.env.example`):

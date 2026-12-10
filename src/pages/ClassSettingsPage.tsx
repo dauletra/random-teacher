@@ -127,7 +127,7 @@ export const ClassSettingsPage = () => {
       return;
     }
 
-    if (!window.confirm('Журналды жою ондағы барлық оқушыны жояды. Жалғастырғыңыз келе ме?')) {
+    if (!window.confirm('Журнал жойылады. Оқушылар сыныпта қалады, бірақ бұл журналдың бағаларын енді көру мүмкін болмайды. Жалғастырасыз ба?')) {
       return;
     }
 
@@ -182,7 +182,7 @@ export const ClassSettingsPage = () => {
   };
 
   const handleDeleteStudent = async (studentId: string) => {
-    if (!window.confirm('Оқушына сыныптан өшіргіңіз келе ме? Бұл оны барлық журналдан өшіреді')) {
+    if (!window.confirm('Оқушыны сыныптан өшіргіңіз келе ме? Ол барлық журналдан өшіріледі, оның бағалары енді көрінбейді.')) {
       return;
     }
 
@@ -198,7 +198,7 @@ export const ClassSettingsPage = () => {
   const handleDeleteClass = async () => {
     if (!classId) return;
 
-    if (!window.confirm('Сыныпты жойғыңыз келе ме? Бұл сыныптың барлық журналы мен оқушыларын жояды')) {
+    if (!window.confirm('Сыныпты жойғыңыз келе ме? Сыныптың журналдары, оқушылары мен бағалары енді қолжетімсіз болады. Бұл әрекетті қайтару мүмкін емес.')) {
       return;
     }
 

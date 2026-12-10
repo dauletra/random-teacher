@@ -16,6 +16,7 @@ import { GroupsTab } from '../components/lesson/GroupsTab';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { LessonToolbar } from '../components/lesson/LessonToolbar';
 import { StudentBottomSheet } from '../components/lesson/StudentBottomSheet';
+import { parseGradeInput, sanitizeGradeInput } from '../utils/gradeInput';
 
 export const JournalPage = () => {
   const { journalId } = useParams<{ journalId: string }>();
@@ -61,10 +62,13 @@ export const JournalPage = () => {
       setJournal(journalData);
       setCurrentLesson(todayLesson);
 
-      // Phase 2: class, students, and all lessons in parallel (depend on phase 1)
-      const [classData, studentIds, lessons] = await Promise.all([
+      // Phase 2: class, journal membership, class students and all lessons in parallel.
+      // Students are loaded by classId (one query) and filtered by membership, so stale
+      // links to deleted students are skipped instead of failing the ID lookup in the rules.
+      const [classData, studentIds, classStudents, lessons] = await Promise.all([
         classService.getById(journalData.classId),
         journalService.getStudentsByJournalId(journalId),
+        studentService.getByClassId(journalData.classId),
         lessonService.getByJournalId(journalId),
       ]);
 
@@ -75,8 +79,12 @@ export const JournalPage = () => {
       const todayIndex = lessons.findIndex(l => l.id === todayLesson.id);
       setCurrentLessonIndex(todayIndex !== -1 ? todayIndex : 0);
 
-      // Phase 3: batch load students by IDs
-      const studentsData = await studentService.getByIds(studentIds);
+      const memberIds = new Set(studentIds);
+      const studentsData = classStudents
+        .filter(s => memberIds.has(s.id))
+        .sort((a, b) =>
+          a.lastName.localeCompare(b.lastName, 'ru') || a.firstName.localeCompare(b.firstName, 'ru')
+        );
       setStudents(studentsData);
     } catch (error) {
       console.error('Error loading journal data:', error);
@@ -221,50 +229,23 @@ export const JournalPage = () => {
   };
 
   const handleGradeChange = (studentId: string, value: string) => {
-    // Allow empty string
-    if (value === '') {
-      setGradeInputs(prev => {
-        const next = new Map(prev);
-        next.set(studentId, value);
-        return next;
-      });
-      return;
-    }
+    const sanitized = sanitizeGradeInput(value);
+    if (sanitized === null) return; // ignore keystrokes that can't form a valid value
 
-    // Allow 'н' (absent marker)
-    if (value.toLowerCase() === 'н') {
-      setGradeInputs(prev => {
-        const next = new Map(prev);
-        next.set(studentId, 'н');
-        return next;
-      });
-      return;
-    }
-
-    // Check if value contains only digits
-    if (!/^\d+$/.test(value)) {
-      return; // Ignore non-digit and non-'н' input
-    }
-
-    // Parse and validate range 1-10
-    const numValue = parseInt(value, 10);
-    if (numValue >= 1 && numValue <= 10) {
-      setGradeInputs(prev => {
-        const next = new Map(prev);
-        next.set(studentId, value);
-        return next;
-      });
-    }
-    // If value is outside range, ignore it
+    setGradeInputs(prev => {
+      const next = new Map(prev);
+      next.set(studentId, sanitized);
+      return next;
+    });
   };
 
   const handleSaveGrade = async (studentId: string) => {
     if (!currentLesson) return;
 
-    const gradeValue = gradeInputs.get(studentId);
+    const parsed = parseGradeInput(gradeInputs.get(studentId));
 
     // If grade is empty, delete it if it exists
-    if (!gradeValue || gradeValue.trim() === '') {
+    if (parsed.kind === 'empty') {
       const existingGrade = grades.get(studentId);
       if (existingGrade) {
         try {
@@ -284,8 +265,8 @@ export const JournalPage = () => {
       return;
     }
 
-    // If grade is 'н', mark as absent and remove grade
-    if (gradeValue === 'ж') {
+    // "н" marks the student absent and removes the grade
+    if (parsed.kind === 'absent') {
       try {
         // Mark as absent
         await lessonService.markAttendance(currentLesson.id, studentId, false);
@@ -311,11 +292,11 @@ export const JournalPage = () => {
       return;
     }
 
-    const grade = parseInt(gradeValue, 10);
-    if (isNaN(grade) || grade < 1 || grade > 10) {
+    if (parsed.kind === 'invalid') {
       toast.error('Баға 1 мен 10-ның арасында болу керек');
       return;
     }
+    const { grade } = parsed;
 
     try {
       // Ensure student is marked as present when adding grade
@@ -609,11 +590,13 @@ export const JournalPage = () => {
               </nav>
             </div>
 
-            {/* Tab Content — keep mounted, hide with CSS to avoid remount/refetch */}
+            {/* Tab Content — keep mounted, hide with CSS to avoid remount/refetch.
+                Lesson tools are keyed by lesson so each lesson keeps its own session state. */}
             <div>
               {journalId && currentLesson && (
                 <div style={{ display: activeTab === 'randomizer' ? 'block' : 'none' }}>
                   <RandomizerTab
+                    key={currentLesson.id}
                     journalId={journalId}
                     lessonId={currentLesson.id}
                     students={students}
@@ -625,6 +608,7 @@ export const JournalPage = () => {
               {journal && journalId && currentLesson && (
                 <div style={{ display: activeTab === 'seating' ? 'block' : 'none' }}>
                   <SeatingTab
+                    key={currentLesson.id}
                     journalId={journalId}
                     lessonId={currentLesson.id}
                     classId={journal.classId}
@@ -637,6 +621,7 @@ export const JournalPage = () => {
               {journal && journalId && currentLesson && (
                 <div style={{ display: activeTab === 'group' ? 'block' : 'none' }}>
                   <GroupsTab
+                    key={currentLesson.id}
                     journalId={journalId}
                     lessonId={currentLesson.id}
                     classId={journal.classId}
@@ -696,7 +681,7 @@ export const JournalPage = () => {
         onConfirm={handleDeleteLesson}
         onCancel={() => setShowDeleteModal(false)}
         title="Сабақты жою керек пе?"
-        message={`${currentLesson ? formatDate(currentLesson.date) : ''} күнгі сабақт жойғыңыз келе ме?`}
+        message={`${currentLesson ? formatDate(currentLesson.date) : ''} күнгі сабақты жойғыңыз келе ме?`}
         description="Осы сабақтың барлық бағалары мен қатысулары жойылады. Бұл әрекетті қайта қалпына келтіру мүмкін емес."
         confirmLabel="Жою"
         cancelLabel="Кері қайту"
