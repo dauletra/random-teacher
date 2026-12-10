@@ -1,136 +1,77 @@
-import {
-  where,
-  Timestamp,
-  orderBy,
-  collection,
-  query,
-  getDocs,
-  doc,
-  writeBatch,
-} from 'firebase/firestore';
+import { doc, Timestamp, writeBatch, type WriteBatch } from 'firebase/firestore';
 import type { Lesson, Attendance, Grade } from '../types/lesson.types';
 import {
   COLLECTIONS,
-  createDocument,
-  getDocument,
-  getDocuments,
-  updateDocument,
+  currentUid,
   deleteDocument,
-  runFirestoreTransaction,
+  deleteRefsInOrder,
+  getDocRef,
+  getDocuments,
+  ownedByMe,
+  where,
 } from '../utils/firestore';
+import { lessonIdFor, lessonRecordId, startOfLocalDay } from '../utils/ids';
 import { db } from '../config/firebase';
 import { cache, cacheKeys } from '../utils/cache';
+import { lessonChildRefs } from './cascade';
+
+/**
+ * A lesson document exists only once something was recorded for it. Today's
+ * lesson is built locally (`lessonFor`) and written together with the first
+ * attendance mark or grade, so merely opening a journal creates nothing.
+ * All writes use deterministic IDs: no reads, no duplicates, offline-safe.
+ */
+
+/** Adds the lesson document to the batch (idempotent merge). */
+const upsertLesson = (batch: WriteBatch, lesson: Lesson) => {
+  batch.set(
+    doc(db, COLLECTIONS.LESSONS, lesson.id),
+    { teacherId: lesson.teacherId, journalId: lesson.journalId, date: lesson.date },
+    { merge: true }
+  );
+};
+
+const recordBase = (lesson: Lesson, studentId: string) => ({
+  teacherId: lesson.teacherId,
+  journalId: lesson.journalId,
+  lessonId: lesson.id,
+  studentId,
+  updatedAt: Timestamp.now(),
+});
+
+const invalidateLessonCache = (lessonId: string) => {
+  cache.delete(cacheKeys.attendance(lessonId));
+  cache.delete(cacheKeys.grades(lessonId));
+};
 
 export const lessonService = {
-  async getOrCreateTodayLesson(journalId: string): Promise<Lesson> {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayTimestamp = Timestamp.fromDate(today);
-
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const tomorrowTimestamp = Timestamp.fromDate(tomorrow);
-
-    // Use Firestore transaction to prevent race condition
-    // This ensures atomic "check and create" operation
-    return await runFirestoreTransaction(async (transaction) => {
-      // 1. Check for existing lesson within the transaction
-      const lessonsRef = collection(db, COLLECTIONS.LESSONS);
-      const q = query(
-        lessonsRef,
-        where('journalId', '==', journalId),
-        where('date', '>=', todayTimestamp),
-        where('date', '<', tomorrowTimestamp)
-      );
-
-      const snapshot = await getDocs(q);
-
-      // 2. If lesson exists, return it
-      if (!snapshot.empty) {
-        const existingDoc = snapshot.docs[0];
-        return {
-          id: existingDoc.id,
-          ...existingDoc.data()
-        } as Lesson;
-      }
-
-      // 3. If not found, create new lesson within the same transaction
-      const newLessonRef = doc(lessonsRef);
-      const newLesson: Lesson = {
-        id: newLessonRef.id,
-        journalId,
-        date: todayTimestamp,
-      };
-
-      transaction.set(newLessonRef, {
-        journalId,
-        date: todayTimestamp,
-        createdAt: Timestamp.now(),
-      });
-
-      return newLesson;
-    });
+  /** The lesson for a journal on a given day; not saved until something is recorded. */
+  lessonFor(journalId: string, day: Date = new Date()): Lesson {
+    const date = startOfLocalDay(day);
+    return {
+      id: lessonIdFor(journalId, date),
+      teacherId: currentUid(),
+      journalId,
+      date: Timestamp.fromDate(date),
+    };
   },
 
-  async getById(lessonId: string): Promise<Lesson | null> {
-    return await getDocument<Lesson>(COLLECTIONS.LESSONS, lessonId);
-  },
-
+  /** Saved lessons of the journal, newest first. */
   async getByJournalId(journalId: string): Promise<Lesson[]> {
-    return await getDocuments<Lesson>(
+    const lessons = await getDocuments<Lesson>(
       COLLECTIONS.LESSONS,
-      where('journalId', '==', journalId),
-      orderBy('date', 'desc')
+      ownedByMe(),
+      where('journalId', '==', journalId)
     );
+    // Sorted on the client: avoids a composite index for (teacherId, journalId, date)
+    return lessons.sort((a, b) => b.date.toMillis() - a.date.toMillis());
   },
 
-  /** Deletes the lesson together with its attendance and grades in one atomic batch. */
+  /** Deletes the lesson with its attendance and grades. */
   async delete(lessonId: string): Promise<void> {
-    const [attendanceSnap, gradesSnap] = await Promise.all([
-      getDocs(query(collection(db, COLLECTIONS.ATTENDANCE), where('lessonId', '==', lessonId))),
-      getDocs(query(collection(db, COLLECTIONS.GRADES), where('lessonId', '==', lessonId))),
-    ]);
-
-    // One lesson holds at most ~2 records per student, far below the 500-write batch limit.
-    const batch = writeBatch(db);
-    attendanceSnap.docs.forEach(d => batch.delete(d.ref));
-    gradesSnap.docs.forEach(d => batch.delete(d.ref));
-    batch.delete(doc(db, COLLECTIONS.LESSONS, lessonId));
-    await batch.commit();
-
-    // Invalidate attendance and grades cache for this lesson
-    cache.delete(cacheKeys.attendance(lessonId));
-    cache.delete(cacheKeys.grades(lessonId));
-  },
-
-  async markAttendance(
-    lessonId: string,
-    studentId: string,
-    isPresent: boolean
-  ): Promise<string> {
-    const existing = await getDocuments<Attendance>(
-      COLLECTIONS.ATTENDANCE,
-      where('lessonId', '==', lessonId),
-      where('studentId', '==', studentId)
-    );
-
-    let id: string;
-    if (existing.length > 0) {
-      await updateDocument<Attendance>(COLLECTIONS.ATTENDANCE, existing[0].id, {
-        isPresent,
-      });
-      id = existing[0].id;
-    } else {
-      id = await createDocument<Attendance>(COLLECTIONS.ATTENDANCE, {
-        lessonId,
-        studentId,
-        isPresent,
-      });
-    }
-
-    // Invalidate attendance cache for this lesson
-    cache.delete(cacheKeys.attendance(lessonId));
-    return id;
+    const children = await lessonChildRefs(lessonId);
+    await deleteRefsInOrder([...children, getDocRef(COLLECTIONS.LESSONS, lessonId)]);
+    invalidateLessonCache(lessonId);
   },
 
   async getAttendance(lessonId: string): Promise<Attendance[]> {
@@ -139,26 +80,11 @@ export const lessonService = {
 
     const result = await getDocuments<Attendance>(
       COLLECTIONS.ATTENDANCE,
+      ownedByMe(),
       where('lessonId', '==', lessonId)
     );
     cache.set(cacheKeys.attendance(lessonId), result);
     return result;
-  },
-
-  async addGrade(
-    lessonId: string,
-    studentId: string,
-    grade: number,
-    comment?: string
-  ): Promise<string> {
-    const id = await createDocument<Grade>(COLLECTIONS.GRADES, {
-      lessonId,
-      studentId,
-      grade,
-      comment,
-    });
-    cache.delete(cacheKeys.grades(lessonId));
-    return id;
   },
 
   async getGrades(lessonId: string): Promise<Grade[]> {
@@ -167,22 +93,61 @@ export const lessonService = {
 
     const result = await getDocuments<Grade>(
       COLLECTIONS.GRADES,
+      ownedByMe(),
       where('lessonId', '==', lessonId)
     );
     cache.set(cacheKeys.grades(lessonId), result);
     return result;
   },
 
-  async updateGrade(
-    gradeId: string,
-    data: { grade?: number; comment?: string }
-  ): Promise<void> {
-    await updateDocument<Grade>(COLLECTIONS.GRADES, gradeId, data);
-    cache.invalidatePattern('grades:');
+  async setAttendance(lesson: Lesson, studentId: string, isPresent: boolean): Promise<void> {
+    const batch = writeBatch(db);
+    upsertLesson(batch, lesson);
+    batch.set(
+      doc(db, COLLECTIONS.ATTENDANCE, lessonRecordId(lesson.id, studentId)),
+      { ...recordBase(lesson, studentId), isPresent },
+      { merge: true }
+    );
+    await batch.commit();
+    invalidateLessonCache(lesson.id);
   },
 
-  async deleteGrade(gradeId: string): Promise<void> {
-    await deleteDocument(COLLECTIONS.GRADES, gradeId);
-    cache.invalidatePattern('grades:');
+  /** Saves the grade and marks the student present. Returns the stored grade. */
+  async saveGrade(lesson: Lesson, studentId: string, grade: number): Promise<Grade> {
+    const id = lessonRecordId(lesson.id, studentId);
+    const record = { ...recordBase(lesson, studentId), grade };
+
+    const batch = writeBatch(db);
+    upsertLesson(batch, lesson);
+    batch.set(
+      doc(db, COLLECTIONS.ATTENDANCE, id),
+      { ...recordBase(lesson, studentId), isPresent: true },
+      { merge: true }
+    );
+    batch.set(doc(db, COLLECTIONS.GRADES, id), record, { merge: true });
+    await batch.commit();
+    invalidateLessonCache(lesson.id);
+
+    return { id, ...record };
+  },
+
+  async removeGrade(lessonId: string, studentId: string): Promise<void> {
+    await deleteDocument(COLLECTIONS.GRADES, lessonRecordId(lessonId, studentId));
+    invalidateLessonCache(lessonId);
+  },
+
+  /** Marks the student absent and removes their grade for this lesson. */
+  async markAbsent(lesson: Lesson, studentId: string): Promise<void> {
+    const id = lessonRecordId(lesson.id, studentId);
+    const batch = writeBatch(db);
+    upsertLesson(batch, lesson);
+    batch.set(
+      doc(db, COLLECTIONS.ATTENDANCE, id),
+      { ...recordBase(lesson, studentId), isPresent: false },
+      { merge: true }
+    );
+    batch.delete(doc(db, COLLECTIONS.GRADES, id));
+    await batch.commit();
+    invalidateLessonCache(lesson.id);
   },
 };

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useClasses } from '../hooks/useClasses';
 import { useAllJournals } from '../hooks/useAllJournals';
@@ -12,8 +12,7 @@ import toast from 'react-hot-toast';
 export const DashboardPage = () => {
   const { user } = useAuth();
   const { classes, loading, error } = useClasses();
-  const classIds = useMemo(() => classes.map(c => c.id), [classes]);
-  const { journalsByClass, loading: journalsLoading } = useAllJournals(classIds);
+  const { journalsByClass, loading: journalsLoading } = useAllJournals();
   const [showForm, setShowForm] = useState(false);
   const [editingClass, setEditingClass] = useState<Class | null>(null);
 

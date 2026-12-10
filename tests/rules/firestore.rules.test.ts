@@ -1,7 +1,7 @@
 /**
  * Firestore security rules tests.
  * Run with: npm run test:rules (starts the Firestore emulator).
- * Queries mirror the ones the app actually makes (see src/services and src/hooks).
+ * Operations mirror what the app does (see src/services and src/hooks).
  */
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
@@ -13,13 +13,13 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   Timestamp,
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
-  documentId,
   getDoc,
   getDocs,
-  orderBy,
   query,
   setDoc,
   updateDoc,
@@ -30,35 +30,43 @@ import {
 
 let env: RulesTestEnvironment;
 
-const today = new Date();
-today.setHours(0, 0, 0, 0);
-const tomorrow = new Date(today);
-tomorrow.setDate(tomorrow.getDate() + 1);
+const DAY = Timestamp.fromDate(new Date(2026, 11, 10));
+const L1 = 'j1_2026-12-10'; // alice's lesson
+const L2 = 'j2_2026-12-10'; // bob's lesson
+const L1_NEW = 'j1_2026-12-11'; // a day with nothing recorded yet
 
-// alice owns c1 (j1, s1, l1); bob owns c2 (j2, s2, l2)
+// alice owns c1 (j1, s1); bob owns c2 (j2, s2)
 const seed: Record<string, Record<string, unknown>> = {
   'classes/c1': { teacherId: 'alice', name: '8а' },
   'classes/c2': { teacherId: 'bob', name: '9б' },
-  'students/s1': { classId: 'c1', firstName: 'Әли', lastName: 'Ахметов' },
-  'students/s2': { classId: 'c2', firstName: 'Дана', lastName: 'Серікова' },
-  'journals/j1': { classId: 'c1', name: 'Жалпы журнал', isDefault: true },
-  'journals/j2': { classId: 'c2', name: 'Жалпы журнал', isDefault: true },
-  'journalStudents/j1_s1': { journalId: 'j1', studentId: 's1' },
-  'journalStudents/j2_s2': { journalId: 'j2', studentId: 's2' },
-  'lessons/l1': { journalId: 'j1', date: Timestamp.fromDate(today) },
-  'lessons/l2': { journalId: 'j2', date: Timestamp.fromDate(today) },
-  'attendance/a1': { lessonId: 'l1', studentId: 's1', isPresent: true },
-  'attendance/a2': { lessonId: 'l2', studentId: 's2', isPresent: true },
-  'grades/g1': { lessonId: 'l1', studentId: 's1', grade: 8 },
-  'grades/g2': { lessonId: 'l2', studentId: 's2', grade: 7 },
-  'conflicts/c1': { classId: 'c1', conflicts: [] },
-  'conflicts/c2': { classId: 'c2', conflicts: [] },
+  'students/s1': { teacherId: 'alice', classId: 'c1', firstName: 'Әли', lastName: 'Ахметов' },
+  'students/s2': { teacherId: 'bob', classId: 'c2', firstName: 'Дана', lastName: 'Серікова' },
+  'journals/j1': { teacherId: 'alice', classId: 'c1', name: 'Жалпы журнал', isDefault: true },
+  'journals/j2': { teacherId: 'bob', classId: 'c2', name: 'Жалпы журнал', isDefault: true },
+  'journalStudents/j1_s1': { teacherId: 'alice', journalId: 'j1', studentId: 's1' },
+  'journalStudents/j2_s2': { teacherId: 'bob', journalId: 'j2', studentId: 's2' },
+  [`lessons/${L1}`]: { teacherId: 'alice', journalId: 'j1', date: DAY },
+  [`lessons/${L2}`]: { teacherId: 'bob', journalId: 'j2', date: DAY },
+  [`attendance/${L1}_s1`]: { teacherId: 'alice', journalId: 'j1', lessonId: L1, studentId: 's1', isPresent: true },
+  [`attendance/${L2}_s2`]: { teacherId: 'bob', journalId: 'j2', lessonId: L2, studentId: 's2', isPresent: true },
+  [`grades/${L1}_s1`]: { teacherId: 'alice', journalId: 'j1', lessonId: L1, studentId: 's1', grade: 8 },
+  [`grades/${L2}_s2`]: { teacherId: 'bob', journalId: 'j2', lessonId: L2, studentId: 's2', grade: 7 },
+  'conflicts/c1': { teacherId: 'alice', classId: 'c1', conflicts: [] },
+  'conflicts/c2': { teacherId: 'bob', classId: 'c2', conflicts: [] },
   'classrooms/r1': { teacherId: 'alice', name: '101', columns: 3, desksPerColumn: [4, 4, 4] },
   'classrooms/r2': { teacherId: 'bob', name: '202', columns: 3, desksPerColumn: [4, 4, 4] },
 };
 
 const alice = (): Firestore => env.authenticatedContext('alice').firestore() as unknown as Firestore;
 const anon = (): Firestore => env.unauthenticatedContext().firestore() as unknown as Firestore;
+const mine = where('teacherId', '==', 'alice');
+
+const record = (lessonId: string, studentId: string, journalId = 'j1') => ({
+  teacherId: 'alice',
+  journalId,
+  lessonId,
+  studentId,
+});
 
 beforeAll(async () => {
   env = await initializeTestEnvironment({
@@ -83,214 +91,247 @@ describe('unauthenticated', () => {
   it('cannot read or write anything', async () => {
     const db = anon();
     await assertFails(getDoc(doc(db, 'classes/c1')));
-    await assertFails(getDoc(doc(db, 'students/s1')));
-    await assertFails(getDocs(query(collection(db, 'grades'), where('lessonId', '==', 'l1'))));
+    await assertFails(getDoc(doc(db, 'classes/missing')));
+    await assertFails(getDocs(query(collection(db, 'students'), where('teacherId', '==', 'alice'))));
     await assertFails(setDoc(doc(db, 'classes/x'), { teacherId: 'alice', name: 'x' }));
   });
 });
 
 describe('classes', () => {
-  it('owner can list and read own classes', async () => {
+  it('owner lists and reads own classes (useClasses, useClass)', async () => {
     const db = alice();
-    await assertSucceeds(getDocs(query(collection(db, 'classes'), where('teacherId', '==', 'alice'))));
+    await assertSucceeds(getDocs(query(collection(db, 'classes'), mine)));
     await assertSucceeds(getDoc(doc(db, 'classes/c1')));
+    await assertSucceeds(getDoc(doc(db, 'classes/missing')));
   });
 
-  it('cannot read foreign or all classes', async () => {
+  it('cannot read foreign or unfiltered classes', async () => {
     const db = alice();
     await assertFails(getDoc(doc(db, 'classes/c2')));
     await assertFails(getDocs(collection(db, 'classes')));
     await assertFails(getDocs(query(collection(db, 'classes'), where('teacherId', '==', 'bob'))));
   });
 
-  it('can create only for self and cannot hand a class over', async () => {
+  it('creates class with default journal in one batch (classService.create)', async () => {
     const db = alice();
-    await assertSucceeds(setDoc(doc(db, 'classes/c3'), { teacherId: 'alice', name: '10в' }));
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'classes/c3'), { teacherId: 'alice', name: '10в' });
+    batch.set(doc(db, 'journals/j3'), { teacherId: 'alice', classId: 'c3', name: 'Жалпы журнал', isDefault: true });
+    await assertSucceeds(batch.commit());
+  });
+
+  it('cannot create for others, hand over, or break fields', async () => {
+    const db = alice();
     await assertFails(setDoc(doc(db, 'classes/c4'), { teacherId: 'bob', name: '10в' }));
+    await assertFails(setDoc(doc(db, 'classes/c5'), { teacherId: 'alice', name: '' }));
     await assertFails(updateDoc(doc(db, 'classes/c1'), { teacherId: 'bob' }));
+    await assertFails(updateDoc(doc(db, 'classes/c2'), { name: 'x' }));
     await assertFails(deleteDoc(doc(db, 'classes/c2')));
-    await assertSucceeds(updateDoc(doc(db, 'classes/c1'), { name: '8ә' }));
+    await assertSucceeds(updateDoc(doc(db, 'classes/c1'), { name: '8ә', updatedAt: Timestamp.now() }));
   });
 });
 
 describe('students', () => {
-  it('owner reads students of own class (useStudents, getByClassId)', async () => {
+  it('owner lists students of a class with the teacher filter (useStudents)', async () => {
     const db = alice();
-    await assertSucceeds(getDocs(query(collection(db, 'students'), where('classId', '==', 'c1'))));
-    await assertSucceeds(getDoc(doc(db, 'students/s1')));
+    await assertSucceeds(getDocs(query(collection(db, 'students'), mine, where('classId', '==', 'c1'))));
   });
 
-  it('cannot read foreign or all students', async () => {
+  it('queries without the teacher filter are rejected', async () => {
     const db = alice();
+    await assertFails(getDocs(query(collection(db, 'students'), where('classId', '==', 'c1'))));
     await assertFails(getDocs(collection(db, 'students')));
-    await assertFails(getDocs(query(collection(db, 'students'), where('classId', '==', 'c2'))));
     await assertFails(getDoc(doc(db, 'students/s2')));
   });
 
-  it('lookup by IDs (studentService.getByIds) works for own students only', async () => {
+  it('creates student with default-journal membership in one batch (studentService.create)', async () => {
     const db = alice();
-    await assertSucceeds(getDocs(query(collection(db, 'students'), where(documentId(), 'in', ['s1']))));
-    await assertFails(getDocs(query(collection(db, 'students'), where(documentId(), 'in', ['s2']))));
-    await assertFails(getDocs(query(collection(db, 'students'), where(documentId(), 'in', ['s1', 's2']))));
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'students/s3'), { teacherId: 'alice', classId: 'c1', firstName: 'Ая', lastName: 'Бек' });
+    batch.set(doc(db, 'journalStudents/j1_s3'), { teacherId: 'alice', journalId: 'j1', studentId: 's3' });
+    await assertSucceeds(batch.commit());
   });
 
-  it('an ID lookup with a deleted student fails, which is why JournalPage loads by classId', async () => {
+  it('writes are validated and stay with the owner', async () => {
     const db = alice();
-    await assertFails(getDocs(query(collection(db, 'students'), where(documentId(), 'in', ['s1', 'deleted-student']))));
-  });
-
-  it('writes are limited to own classes', async () => {
-    const db = alice();
-    await assertSucceeds(setDoc(doc(db, 'students/s3'), { classId: 'c1', firstName: 'А', lastName: 'Б' }));
-    await assertFails(setDoc(doc(db, 'students/s4'), { classId: 'c2', firstName: 'А', lastName: 'Б' }));
-    await assertFails(updateDoc(doc(db, 'students/s1'), { classId: 'c2' }));
+    await assertFails(setDoc(doc(db, 'students/s4'), { teacherId: 'bob', classId: 'c1', firstName: 'А', lastName: 'Б' }));
+    await assertFails(setDoc(doc(db, 'students/s5'), { teacherId: 'alice', classId: 'c1', firstName: '', lastName: 'Б' }));
+    await assertFails(updateDoc(doc(db, 'students/s1'), { classId: 'c9' }));
     await assertFails(updateDoc(doc(db, 'students/s2'), { firstName: 'X' }));
-    await assertFails(deleteDoc(doc(db, 'students/s2')));
-    await assertSucceeds(deleteDoc(doc(db, 'students/s1')));
+    await assertSucceeds(updateDoc(doc(db, 'students/s1'), { firstName: 'Әлихан' }));
   });
 });
 
 describe('journals', () => {
-  it('owner reads own journals (getById, getByClassId, useAllJournals)', async () => {
+  it('owner lists all own journals (useAllJournals) and by class', async () => {
     const db = alice();
+    await assertSucceeds(getDocs(query(collection(db, 'journals'), mine)));
+    await assertSucceeds(getDocs(query(collection(db, 'journals'), mine, where('classId', '==', 'c1'))));
     await assertSucceeds(getDoc(doc(db, 'journals/j1')));
-    await assertSucceeds(getDocs(query(collection(db, 'journals'), where('classId', '==', 'c1'))));
-    await env.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'classes/c5'), { teacherId: 'alice', name: '11а' });
-    });
-    await assertSucceeds(getDocs(query(collection(db, 'journals'), where('classId', 'in', ['c1', 'c5']))));
   });
 
-  it('cannot read foreign journals', async () => {
+  it('cannot read foreign journals or change journal kind', async () => {
     const db = alice();
     await assertFails(getDoc(doc(db, 'journals/j2')));
-    await assertFails(getDocs(query(collection(db, 'journals'), where('classId', 'in', ['c1', 'c2']))));
-    await assertFails(setDoc(doc(db, 'journals/j3'), { classId: 'c2', name: 'x', isDefault: false }));
+    await assertFails(getDocs(query(collection(db, 'journals'), where('classId', '==', 'c2'))));
+    await assertFails(updateDoc(doc(db, 'journals/j1'), { isDefault: false }));
+    await assertSucceeds(updateDoc(doc(db, 'journals/j1'), { name: 'Негізгі' }));
   });
 });
 
 describe('journalStudents', () => {
-  it('owner manages membership of own journal', async () => {
+  it('owner manages membership with deterministic IDs', async () => {
     const db = alice();
-    await assertSucceeds(getDocs(query(collection(db, 'journalStudents'), where('journalId', '==', 'j1'))));
-    await assertSucceeds(setDoc(doc(db, 'journalStudents/j1_s9'), { journalId: 'j1', studentId: 's9' }));
+    await assertSucceeds(getDocs(query(collection(db, 'journalStudents'), mine, where('journalId', '==', 'j1'))));
+    await assertSucceeds(setDoc(doc(db, 'journalStudents/j1_s9'), { teacherId: 'alice', journalId: 'j1', studentId: 's9' }));
     await assertSucceeds(deleteDoc(doc(db, 'journalStudents/j1_s1')));
   });
 
-  it('cannot touch foreign journals or forge IDs', async () => {
+  it('rejects forged IDs and foreign documents', async () => {
     const db = alice();
-    await assertFails(getDocs(query(collection(db, 'journalStudents'), where('journalId', '==', 'j2'))));
-    await assertFails(setDoc(doc(db, 'journalStudents/j2_s9'), { journalId: 'j2', studentId: 's9' }));
-    await assertFails(setDoc(doc(db, 'journalStudents/random'), { journalId: 'j1', studentId: 's9' }));
+    await assertFails(setDoc(doc(db, 'journalStudents/random'), { teacherId: 'alice', journalId: 'j1', studentId: 's9' }));
+    await assertFails(setDoc(doc(db, 'journalStudents/j2_s2'), { teacherId: 'alice', journalId: 'j2', studentId: 's2' }));
     await assertFails(deleteDoc(doc(db, 'journalStudents/j2_s2')));
   });
 });
 
 describe('lessons', () => {
-  it('owner reads and creates lessons (getOrCreateTodayLesson, getByJournalId)', async () => {
+  it('owner lists lessons and probes a not-yet-saved day (JournalPage)', async () => {
     const db = alice();
-    await assertSucceeds(getDocs(query(
-      collection(db, 'lessons'),
-      where('journalId', '==', 'j1'),
-      where('date', '>=', Timestamp.fromDate(today)),
-      where('date', '<', Timestamp.fromDate(tomorrow)),
-    )));
-    await assertSucceeds(getDocs(query(collection(db, 'lessons'), where('journalId', '==', 'j1'), orderBy('date', 'desc'))));
-    await assertSucceeds(setDoc(doc(db, 'lessons/l3'), { journalId: 'j1', date: Timestamp.fromDate(tomorrow) }));
-    await assertSucceeds(deleteDoc(doc(db, 'lessons/l1')));
+    await assertSucceeds(getDocs(query(collection(db, 'lessons'), mine, where('journalId', '==', 'j1'))));
+    await assertSucceeds(getDoc(doc(db, `lessons/${L1_NEW}`)));
   });
 
-  it('cannot read or write foreign lessons', async () => {
+  it('lesson IDs must be {journalId}_{YYYY-MM-DD}', async () => {
     const db = alice();
-    await assertFails(getDocs(query(collection(db, 'lessons'), where('journalId', '==', 'j2'))));
-    await assertFails(getDoc(doc(db, 'lessons/l2')));
-    await assertFails(setDoc(doc(db, 'lessons/l4'), { journalId: 'j2', date: Timestamp.fromDate(today) }));
-    await assertFails(deleteDoc(doc(db, 'lessons/l2')));
+    await assertFails(setDoc(doc(db, 'lessons/random'), { teacherId: 'alice', journalId: 'j1', date: DAY }));
+    await assertFails(setDoc(doc(db, 'lessons/j2_2026-12-11'), { teacherId: 'alice', journalId: 'j1', date: DAY }));
+    await assertSucceeds(setDoc(doc(db, `lessons/${L1_NEW}`), { teacherId: 'alice', journalId: 'j1', date: DAY }));
+  });
+
+  it('cannot read or take over foreign lessons', async () => {
+    const db = alice();
+    await assertFails(getDoc(doc(db, `lessons/${L2}`)));
+    await assertFails(setDoc(doc(db, `lessons/${L2}`), { teacherId: 'alice', journalId: 'j2', date: DAY }, { merge: true }));
+    await assertFails(deleteDoc(doc(db, `lessons/${L2}`)));
   });
 });
 
-describe('lesson cascade delete (lessonService.delete)', () => {
-  it('owner deletes lesson with its attendance and grades in one batch', async () => {
+describe('lesson records (lessonService)', () => {
+  it('saveGrade: lesson upsert + attendance + grade in one batch, also for a new day', async () => {
     const db = alice();
+    for (const lessonId of [L1, L1_NEW]) {
+      const id = `${lessonId}_s1`;
+      const batch = writeBatch(db);
+      batch.set(doc(db, `lessons/${lessonId}`), { teacherId: 'alice', journalId: 'j1', date: DAY }, { merge: true });
+      batch.set(doc(db, `attendance/${id}`), { ...record(lessonId, 's1'), isPresent: true }, { merge: true });
+      batch.set(doc(db, `grades/${id}`), { ...record(lessonId, 's1'), grade: 9 }, { merge: true });
+      await assertSucceeds(batch.commit());
+    }
+  });
+
+  it('markAbsent: attendance false + delete grade, even if no grade exists', async () => {
+    const db = alice();
+    const id = `${L1_NEW}_s1`;
     const batch = writeBatch(db);
-    batch.delete(doc(db, 'attendance/a1'));
-    batch.delete(doc(db, 'grades/g1'));
-    batch.delete(doc(db, 'lessons/l1'));
+    batch.set(doc(db, `lessons/${L1_NEW}`), { teacherId: 'alice', journalId: 'j1', date: DAY }, { merge: true });
+    batch.set(doc(db, `attendance/${id}`), { ...record(L1_NEW, 's1'), isPresent: false }, { merge: true });
+    batch.delete(doc(db, `grades/${id}`));
     await assertSucceeds(batch.commit());
   });
 
-  it('cannot cascade-delete a foreign lesson', async () => {
+  it('reads records of a lesson with the teacher filter only', async () => {
+    const db = alice();
+    await assertSucceeds(getDocs(query(collection(db, 'grades'), mine, where('lessonId', '==', L1))));
+    await assertSucceeds(getDocs(query(collection(db, 'attendance'), mine, where('lessonId', '==', L1))));
+    await assertFails(getDocs(query(collection(db, 'grades'), where('lessonId', '==', L1))));
+    await assertFails(getDocs(query(collection(db, 'grades'), where('lessonId', '==', L2))));
+  });
+
+  it('validates grades and record IDs', async () => {
+    const db = alice();
+    const id = `${L1}_s9`;
+    await assertFails(setDoc(doc(db, `grades/${id}`), { ...record(L1, 's9'), grade: 11 }));
+    await assertFails(setDoc(doc(db, `grades/${id}`), { ...record(L1, 's9'), grade: 0 }));
+    await assertFails(setDoc(doc(db, `grades/${id}`), { ...record(L1, 's9'), grade: 7.5 }));
+    await assertFails(setDoc(doc(db, `grades/${L1}_other`), { ...record(L1, 's9'), grade: 5 }));
+    await assertFails(setDoc(doc(db, `attendance/${id}`), { ...record(L1, 's9'), isPresent: 'yes' }));
+    await assertFails(setDoc(doc(db, `grades/${L2}_s9`), { ...record(L2, 's9', 'j1'), grade: 5 }));
+    await assertSucceeds(setDoc(doc(db, `grades/${id}`), { ...record(L1, 's9'), grade: 10 }));
+  });
+
+  it('cannot overwrite or delete foreign records', async () => {
+    const db = alice();
+    await assertFails(setDoc(doc(db, `grades/${L2}_s2`), { ...record(L2, 's2', 'j2'), grade: 2 }, { merge: true }));
+    await assertFails(updateDoc(doc(db, `attendance/${L2}_s2`), { isPresent: false }));
+    await assertFails(deleteDoc(doc(db, `grades/${L2}_s2`)));
+  });
+});
+
+describe('cascade deletes', () => {
+  it('lesson with its records (lessonService.delete), also for an unsaved day', async () => {
     const db = alice();
     const batch = writeBatch(db);
-    batch.delete(doc(db, 'attendance/a2'));
-    batch.delete(doc(db, 'grades/g2'));
-    batch.delete(doc(db, 'lessons/l2'));
+    batch.delete(doc(db, `attendance/${L1}_s1`));
+    batch.delete(doc(db, `grades/${L1}_s1`));
+    batch.delete(doc(db, `lessons/${L1}`));
+    batch.delete(doc(db, `lessons/${L1_NEW}`));
+    await assertSucceeds(batch.commit());
+  });
+
+  it('collects children by journal and by student with the teacher filter', async () => {
+    const db = alice();
+    for (const coll of ['attendance', 'grades', 'lessons', 'journalStudents']) {
+      await assertSucceeds(getDocs(query(collection(db, coll), mine, where('journalId', '==', 'j1'))));
+    }
+    for (const coll of ['attendance', 'grades', 'journalStudents']) {
+      await assertSucceeds(getDocs(query(collection(db, coll), mine, where('studentId', '==', 's1'))));
+    }
+  });
+
+  it('class with everything below it, including a missing conflicts doc', async () => {
+    const db = alice();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore() as unknown as Firestore, 'conflicts/c1'));
+    });
+    const batch = writeBatch(db);
+    [`attendance/${L1}_s1`, `grades/${L1}_s1`, `lessons/${L1}`, 'journalStudents/j1_s1',
+      'journals/j1', 'students/s1', 'conflicts/c1', 'classes/c1'].forEach(p => batch.delete(doc(db, p)));
+    await assertSucceeds(batch.commit());
+  });
+
+  it('cannot cascade into foreign data', async () => {
+    const db = alice();
+    const batch = writeBatch(db);
+    batch.delete(doc(db, `grades/${L2}_s2`));
+    batch.delete(doc(db, `lessons/${L2}`));
     await assertFails(batch.commit());
   });
 });
 
-describe('attendance', () => {
-  it('owner reads and writes attendance of own lessons', async () => {
-    const db = alice();
-    await assertSucceeds(getDocs(query(collection(db, 'attendance'), where('lessonId', '==', 'l1'))));
-    await assertSucceeds(getDocs(query(
-      collection(db, 'attendance'),
-      where('lessonId', '==', 'l1'),
-      where('studentId', '==', 's1'),
-    )));
-    await assertSucceeds(setDoc(doc(db, 'attendance/a3'), { lessonId: 'l1', studentId: 's9', isPresent: false }));
-    await assertSucceeds(updateDoc(doc(db, 'attendance/a1'), { isPresent: false }));
-    await assertSucceeds(deleteDoc(doc(db, 'attendance/a1')));
-  });
-
-  it('cannot read or write foreign attendance', async () => {
-    const db = alice();
-    await assertFails(getDocs(query(collection(db, 'attendance'), where('lessonId', '==', 'l2'))));
-    await assertFails(getDocs(collection(db, 'attendance')));
-    await assertFails(setDoc(doc(db, 'attendance/a4'), { lessonId: 'l2', studentId: 's2', isPresent: false }));
-    await assertFails(updateDoc(doc(db, 'attendance/a1'), { lessonId: 'l2' }));
-    await assertFails(updateDoc(doc(db, 'attendance/a2'), { isPresent: false }));
-  });
-});
-
-describe('grades', () => {
-  it('owner reads and writes valid grades of own lessons', async () => {
-    const db = alice();
-    await assertSucceeds(getDocs(query(collection(db, 'grades'), where('lessonId', '==', 'l1'))));
-    await assertSucceeds(setDoc(doc(db, 'grades/g3'), { lessonId: 'l1', studentId: 's9', grade: 10 }));
-    await assertSucceeds(updateDoc(doc(db, 'grades/g1'), { grade: 1 }));
-    await assertSucceeds(deleteDoc(doc(db, 'grades/g1')));
-  });
-
-  it('rejects out-of-range or non-integer grades', async () => {
-    const db = alice();
-    await assertFails(setDoc(doc(db, 'grades/g4'), { lessonId: 'l1', studentId: 's9', grade: 11 }));
-    await assertFails(setDoc(doc(db, 'grades/g5'), { lessonId: 'l1', studentId: 's9', grade: 0 }));
-    await assertFails(setDoc(doc(db, 'grades/g6'), { lessonId: 'l1', studentId: 's9', grade: 7.5 }));
-    await assertFails(updateDoc(doc(db, 'grades/g1'), { grade: '5' }));
-  });
-
-  it('cannot read or write foreign grades', async () => {
-    const db = alice();
-    await assertFails(getDocs(query(collection(db, 'grades'), where('lessonId', '==', 'l2'))));
-    await assertFails(getDocs(collection(db, 'grades')));
-    await assertFails(setDoc(doc(db, 'grades/g7'), { lessonId: 'l2', studentId: 's2', grade: 5 }));
-    await assertFails(deleteDoc(doc(db, 'grades/g2')));
-  });
-});
-
-describe('conflicts, classrooms', () => {
-  it('conflicts follow class ownership', async () => {
+describe('conflicts', () => {
+  it('owner reads, adds and removes pairs (conflictService)', async () => {
     const db = alice();
     await assertSucceeds(getDoc(doc(db, 'conflicts/c1')));
-    await assertSucceeds(setDoc(doc(db, 'conflicts/c1'), { id: 'c1', classId: 'c1', conflicts: [] }));
-    await assertFails(getDoc(doc(db, 'conflicts/c2')));
-    await assertFails(setDoc(doc(db, 'conflicts/c2'), { id: 'c2', classId: 'c2', conflicts: [] }));
+    await assertSucceeds(getDoc(doc(db, 'conflicts/c3')));
+    const pair = { studentId1: 'a', studentId2: 'b' };
+    await assertSucceeds(setDoc(doc(db, 'conflicts/c1'), { teacherId: 'alice', classId: 'c1', conflicts: arrayUnion(pair) }, { merge: true }));
+    await assertSucceeds(setDoc(doc(db, 'conflicts/c3'), { teacherId: 'alice', classId: 'c3', conflicts: arrayUnion(pair) }, { merge: true }));
+    await assertSucceeds(updateDoc(doc(db, 'conflicts/c1'), { conflicts: arrayRemove(pair) }));
   });
 
-  it('classrooms follow teacherId', async () => {
+  it('cannot touch foreign conflicts or mismatch the class', async () => {
     const db = alice();
-    await assertSucceeds(getDocs(query(collection(db, 'classrooms'), where('teacherId', '==', 'alice'))));
+    await assertFails(getDoc(doc(db, 'conflicts/c2')));
+    await assertFails(setDoc(doc(db, 'conflicts/c2'), { teacherId: 'alice', classId: 'c2', conflicts: [] }, { merge: true }));
+    await assertFails(setDoc(doc(db, 'conflicts/c4'), { teacherId: 'alice', classId: 'c1', conflicts: [] }));
+  });
+});
+
+describe('classrooms', () => {
+  it('follow teacherId', async () => {
+    const db = alice();
+    await assertSucceeds(getDocs(query(collection(db, 'classrooms'), mine)));
     await assertFails(getDoc(doc(db, 'classrooms/r2')));
     await assertFails(getDocs(collection(db, 'classrooms')));
   });

@@ -18,6 +18,11 @@ import { LessonToolbar } from '../components/lesson/LessonToolbar';
 import { StudentBottomSheet } from '../components/lesson/StudentBottomSheet';
 import { parseGradeInput, sanitizeGradeInput } from '../utils/gradeInput';
 
+/** Adds the lesson to the list if missing and keeps the list newest first. */
+const withLesson = (lessons: Lesson[], lesson: Lesson): Lesson[] =>
+  (lessons.some(l => l.id === lesson.id) ? lessons : [...lessons, lesson])
+    .sort((a, b) => b.date.toMillis() - a.date.toMillis());
+
 export const JournalPage = () => {
   const { journalId } = useParams<{ journalId: string }>();
   const navigate = useNavigate();
@@ -50,34 +55,35 @@ export const JournalPage = () => {
       loadingRef.current = true;
       setLoading(true);
 
-      // Phase 1: journal data + today's lesson in parallel (no dependencies between them)
-      const [journalData, todayLesson] = await Promise.all([
+      // Today's lesson is built locally; its document is created with the first record.
+      const todayLesson = lessonService.lessonFor(journalId);
+
+      // Phase 1: journal and its lessons in parallel
+      const [journalData, lessons] = await Promise.all([
         journalService.getById(journalId),
-        lessonService.getOrCreateTodayLesson(journalId),
+        lessonService.getByJournalId(journalId),
       ]);
 
       if (!journalData) {
         throw new Error('Journal not found');
       }
       setJournal(journalData);
-      setCurrentLesson(todayLesson);
 
-      // Phase 2: class, journal membership, class students and all lessons in parallel.
+      const lessonList = withLesson(lessons, todayLesson);
+      setAllLessons(lessonList);
+      setCurrentLesson(todayLesson);
+      setCurrentLessonIndex(lessonList.findIndex(l => l.id === todayLesson.id));
+
+      // Phase 2: class, journal membership and class students in parallel.
       // Students are loaded by classId (one query) and filtered by membership, so stale
-      // links to deleted students are skipped instead of failing the ID lookup in the rules.
-      const [classData, studentIds, classStudents, lessons] = await Promise.all([
+      // links to deleted students are simply skipped.
+      const [classData, studentIds, classStudents] = await Promise.all([
         classService.getById(journalData.classId),
         journalService.getStudentsByJournalId(journalId),
         studentService.getByClassId(journalData.classId),
-        lessonService.getByJournalId(journalId),
       ]);
 
       setClassName(classData?.name || '');
-      setAllLessons(lessons);
-
-      // Find index of current lesson in all lessons
-      const todayIndex = lessons.findIndex(l => l.id === todayLesson.id);
-      setCurrentLessonIndex(todayIndex !== -1 ? todayIndex : 0);
 
       const memberIds = new Set(studentIds);
       const studentsData = classStudents
@@ -183,26 +189,20 @@ export const JournalPage = () => {
     if (!currentLesson || !journalId) return;
 
     try {
-      // Delete the lesson
       await lessonService.delete(currentLesson.id);
       toast.success('Сабақ жойылды');
 
-      // Reload lessons
-      const lessons = await lessonService.getByJournalId(journalId);
+      // Today stays available as an empty lesson even after its records are deleted
+      const lessons = withLesson(
+        await lessonService.getByJournalId(journalId),
+        lessonService.lessonFor(journalId)
+      );
       setAllLessons(lessons);
 
-      // Navigate to another lesson or create today's lesson if none left
-      if (lessons.length === 0) {
-        const todayLesson = await lessonService.getOrCreateTodayLesson(journalId);
-        setCurrentLesson(todayLesson);
-        setAllLessons([todayLesson]);
-        setCurrentLessonIndex(0);
-      } else {
-        // Navigate to the previous lesson if possible, otherwise the next one
-        const newIndex = currentLessonIndex > 0 ? currentLessonIndex - 1 : 0;
-        setCurrentLessonIndex(newIndex);
-        setCurrentLesson(lessons[newIndex]);
-      }
+      // Move to the newer neighbour if possible, otherwise the closest remaining lesson
+      const newIndex = Math.min(Math.max(currentLessonIndex - 1, 0), lessons.length - 1);
+      setCurrentLessonIndex(newIndex);
+      setCurrentLesson(lessons[newIndex]);
 
       setShowDeleteModal(false);
       setShowLessonMenu(false);
@@ -212,15 +212,23 @@ export const JournalPage = () => {
     }
   };
 
+  const setMapEntry = <V,>(setter: React.Dispatch<React.SetStateAction<Map<string, V>>>, key: string, value: NoInfer<V> | undefined) => {
+    setter(prev => {
+      const next = new Map(prev);
+      if (value === undefined) next.delete(key);
+      else next.set(key, value);
+      return next;
+    });
+  };
+
   const handleToggleAttendance = async (studentId: string) => {
     if (!currentLesson) return;
 
-    const currentStatus = attendance.get(studentId) ?? true;
-    const newStatus = !currentStatus;
+    const newStatus = !(attendance.get(studentId) ?? true);
 
     try {
-      await lessonService.markAttendance(currentLesson.id, studentId, newStatus);
-      setAttendance(new Map(attendance.set(studentId, newStatus)));
+      await lessonService.setAttendance(currentLesson, studentId, newStatus);
+      setMapEntry(setAttendance, studentId, newStatus);
       toast.success(newStatus ? 'Оқушы сабақта деп белгіленді' : 'Оқушы сабақта жоқ деп белгіленді');
     } catch (error) {
       console.error('Error updating attendance:', error);
@@ -231,96 +239,49 @@ export const JournalPage = () => {
   const handleGradeChange = (studentId: string, value: string) => {
     const sanitized = sanitizeGradeInput(value);
     if (sanitized === null) return; // ignore keystrokes that can't form a valid value
-
-    setGradeInputs(prev => {
-      const next = new Map(prev);
-      next.set(studentId, sanitized);
-      return next;
-    });
+    setMapEntry(setGradeInputs, studentId, sanitized);
   };
 
   const handleSaveGrade = async (studentId: string) => {
     if (!currentLesson) return;
 
     const parsed = parseGradeInput(gradeInputs.get(studentId));
-
-    // If grade is empty, delete it if it exists
-    if (parsed.kind === 'empty') {
-      const existingGrade = grades.get(studentId);
-      if (existingGrade) {
-        try {
-          await lessonService.deleteGrade(existingGrade.id);
-          const newGrades = new Map(grades);
-          newGrades.delete(studentId);
-          setGrades(newGrades);
-          const newInputs = new Map(gradeInputs);
-          newInputs.delete(studentId);
-          setGradeInputs(newInputs);
-          toast.success('Баға жойылды');
-        } catch (error) {
-          console.error('Error deleting grade:', error);
-          toast.error('Бағаны жою кезінде қате кетті');
-        }
-      }
-      return;
-    }
-
-    // "н" marks the student absent and removes the grade
-    if (parsed.kind === 'absent') {
-      try {
-        // Mark as absent
-        await lessonService.markAttendance(currentLesson.id, studentId, false);
-        setAttendance(new Map(attendance.set(studentId, false)));
-
-        // Delete grade if exists
-        const existingGrade = grades.get(studentId);
-        if (existingGrade) {
-          await lessonService.deleteGrade(existingGrade.id);
-          const newGrades = new Map(grades);
-          newGrades.delete(studentId);
-          setGrades(newGrades);
-        }
-
-        const newInputs = new Map(gradeInputs);
-        newInputs.delete(studentId);
-        setGradeInputs(newInputs);
-        toast.success('Оқушы жоқ деп белгіленді');
-      } catch (error) {
-        console.error('Error marking absent:', error);
-        toast.error('Сақтау кезінде қате кетті');
-      }
-      return;
-    }
-
-    if (parsed.kind === 'invalid') {
-      toast.error('Баға 1 мен 10-ның арасында болу керек');
-      return;
-    }
-    const { grade } = parsed;
+    const existingGrade = grades.get(studentId);
 
     try {
-      // Ensure student is marked as present when adding grade
-      await lessonService.markAttendance(currentLesson.id, studentId, true);
-      setAttendance(new Map(attendance.set(studentId, true)));
-
-      const existingGrade = grades.get(studentId);
-      if (existingGrade) {
-        await lessonService.updateGrade(existingGrade.id, { grade });
-        setGrades(new Map(grades.set(studentId, { ...existingGrade, grade })));
-      } else {
-        const gradeId = await lessonService.addGrade(currentLesson.id, studentId, grade);
-        const newGrade: Grade = {
-          id: gradeId,
-          lessonId: currentLesson.id,
-          studentId,
-          grade,
-        };
-        setGrades(new Map(grades.set(studentId, newGrade)));
+      if (parsed.kind === 'empty') {
+        if (!existingGrade) return;
+        await lessonService.removeGrade(currentLesson.id, studentId);
+        setMapEntry(setGrades, studentId, undefined);
+        setMapEntry(setGradeInputs, studentId, undefined);
+        toast.success('Баға жойылды');
+        return;
       }
+
+      // "н" marks the student absent and removes the grade
+      if (parsed.kind === 'absent') {
+        await lessonService.markAbsent(currentLesson, studentId);
+        setMapEntry(setAttendance, studentId, false);
+        setMapEntry(setGrades, studentId, undefined);
+        setMapEntry(setGradeInputs, studentId, undefined);
+        toast.success('Оқушы жоқ деп белгіленді');
+        return;
+      }
+
+      if (parsed.kind === 'invalid') {
+        toast.error('Баға 1 мен 10-ның арасында болу керек');
+        return;
+      }
+
+      if (existingGrade?.grade === parsed.grade) return; // unchanged: no write, no toast
+
+      const saved = await lessonService.saveGrade(currentLesson, studentId, parsed.grade);
+      setMapEntry(setAttendance, studentId, true);
+      setMapEntry(setGrades, studentId, saved);
       toast.success('Баға сақталды');
     } catch (error) {
       console.error('Error saving grade:', error);
-      toast.error('Бағаны сақтау кезінде қате кетті');
+      toast.error('Сақтау кезінде қате кетті');
     }
   };
 

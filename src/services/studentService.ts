@@ -1,120 +1,102 @@
+import { collection, doc, Timestamp, writeBatch } from 'firebase/firestore';
+import { db } from '../config/firebase';
 import type { Student } from '../types/student.types';
 import {
   COLLECTIONS,
-  createDocument,
+  currentUid,
+  deleteRefsInOrder,
+  getDocRef,
   getDocument,
   getDocuments,
+  ownedByMe,
   updateDocument,
-  deleteDocument,
   where,
-  getDocumentsByIds,
 } from '../utils/firestore';
+import { journalStudentId } from '../utils/ids';
 import { cache, cacheKeys } from '../utils/cache';
+import { studentChildRefs } from './cascade';
+import { conflictService } from './conflictService';
 
 export const studentService = {
+  /**
+   * Creates the student and, if given, adds them to the class's default journal
+   * in the same atomic batch.
+   */
   async create(
     classId: string,
     firstName: string,
-    lastName: string
+    lastName: string,
+    defaultJournalId?: string
   ): Promise<string> {
-    const studentData = {
-      classId,
-      firstName,
-      lastName,
-    };
+    const teacherId = currentUid();
+    const createdAt = Timestamp.now();
+    const studentRef = doc(collection(db, COLLECTIONS.STUDENTS));
 
-    const id = await createDocument<Student>(COLLECTIONS.STUDENTS, studentData);
+    const batch = writeBatch(db);
+    batch.set(studentRef, { teacherId, classId, firstName, lastName, createdAt });
+    if (defaultJournalId) {
+      batch.set(doc(db, COLLECTIONS.JOURNAL_STUDENTS, journalStudentId(defaultJournalId, studentRef.id)), {
+        teacherId,
+        journalId: defaultJournalId,
+        studentId: studentRef.id,
+        createdAt,
+      });
+    }
+    await batch.commit();
 
-    // Invalidate cache for this class
-    cache.invalidatePattern(`students:class:${classId}`);
-
-    return id;
+    cache.delete(cacheKeys.students(classId));
+    return studentRef.id;
   },
 
   async getById(studentId: string): Promise<Student | null> {
     const cacheKey = cacheKeys.student(studentId);
     const cached = cache.get<Student>(cacheKey);
-
-    if (cached) {
-      return cached;
-    }
+    if (cached) return cached;
 
     const student = await getDocument<Student>(COLLECTIONS.STUDENTS, studentId);
-
-    if (student) {
-      cache.set(cacheKey, student);
-    }
-
+    if (student) cache.set(cacheKey, student);
     return student;
-  },
-
-  async getByIds(studentIds: string[]): Promise<Student[]> {
-    if (studentIds.length === 0) return [];
-
-    const cacheKey = cacheKeys.studentsByIds(studentIds);
-    const cached = cache.get<Student[]>(cacheKey);
-
-    if (cached) {
-      return cached;
-    }
-
-    const students = await getDocumentsByIds<Student>(COLLECTIONS.STUDENTS, studentIds);
-    cache.set(cacheKey, students);
-
-    return students;
   },
 
   async getByClassId(classId: string): Promise<Student[]> {
     const cacheKey = cacheKeys.students(classId);
     const cached = cache.get<Student[]>(cacheKey);
-
-    if (cached) {
-      return cached;
-    }
+    if (cached) return cached;
 
     const students = await getDocuments<Student>(
       COLLECTIONS.STUDENTS,
+      ownedByMe(),
       where('classId', '==', classId)
     );
-
     cache.set(cacheKey, students);
-
     return students;
   },
 
   async update(
     studentId: string,
-    data: {
-      firstName?: string;
-      lastName?: string;
-    }
+    data: { firstName?: string; lastName?: string }
   ): Promise<void> {
-    // Read existing student to get classId for targeted cache invalidation
     const existing = cache.get<Student>(cacheKeys.student(studentId));
-
     await updateDocument<Student>(COLLECTIONS.STUDENTS, studentId, data);
 
-    // Invalidate only this student's caches
     cache.delete(cacheKeys.student(studentId));
     if (existing?.classId) {
       cache.delete(cacheKeys.students(existing.classId));
     }
-    // Invalidate composite ID caches that may contain this student
-    cache.invalidatePattern('students:ids:');
   },
 
-  async delete(studentId: string): Promise<void> {
-    // Read existing student to get classId for targeted cache invalidation
-    const existing = cache.get<Student>(cacheKeys.student(studentId));
+  /**
+   * Deletes the student with their grades, attendance, journal memberships and
+   * conflict pairs. The student document goes last, so a failed run can be retried.
+   */
+  async delete(studentId: string, classId: string): Promise<void> {
+    const children = await studentChildRefs(studentId);
+    await conflictService.removeStudent(classId, studentId);
+    await deleteRefsInOrder([...children, getDocRef(COLLECTIONS.STUDENTS, studentId)]);
 
-    await deleteDocument(COLLECTIONS.STUDENTS, studentId);
-
-    // Invalidate only this student's caches
     cache.delete(cacheKeys.student(studentId));
-    if (existing?.classId) {
-      cache.delete(cacheKeys.students(existing.classId));
-    }
-    // Invalidate composite ID caches that may contain this student
-    cache.invalidatePattern('students:ids:');
+    cache.delete(cacheKeys.students(classId));
+    cache.invalidatePattern('attendance:');
+    cache.invalidatePattern('grades:');
   },
 };

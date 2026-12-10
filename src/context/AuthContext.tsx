@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import {
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithCredential,
   signOut,
   onAuthStateChanged
 } from 'firebase/auth';
@@ -43,8 +44,14 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
   const signInWithGoogle = async () => {
     try {
-      const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
+      if (import.meta.env.VITE_USE_EMULATORS === 'true') {
+        // Auth emulator accepts unsigned Google tokens: /login?as=<name> picks the test teacher
+        const name = new URLSearchParams(window.location.search).get('as') || 'teacher-a';
+        const token = JSON.stringify({ sub: name, email: `${name}@example.com`, email_verified: true, name });
+        await signInWithCredential(auth, GoogleAuthProvider.credential(token));
+      } else {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+      }
       toast.success('Вход выполнен успешно!');
     } catch (error) {
       console.error('Error signing in with Google:', error);

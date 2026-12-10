@@ -191,114 +191,55 @@ export const GradesTab: React.FC<GradesTabProps> = ({ journalId, students }) => 
   const handleSaveGrade = async (studentId: string, lessonId: string) => {
     if (!editingCell) return;
 
-    const lessonDataIndex = lessonsData.findIndex(ld => ld.lesson.id === lessonId);
-    if (lessonDataIndex === -1) return;
+    const lessonData = lessonsData.find(ld => ld.lesson.id === lessonId);
+    if (!lessonData) return;
 
-    const lessonData = lessonsData[lessonDataIndex];
+    const { lesson } = lessonData;
     const existingGrade = lessonData.grades.get(studentId);
-
     const parsed = parseGradeInput(editValue);
 
+    const finishEditing = () => {
+      setEditingCell(null);
+      setEditValue('');
+    };
+
+    // Applies a change to one lesson's maps without mutating current state
+    const updateLesson = (isPresent: boolean | undefined, grade: Grade | undefined) => {
+      setLessonsData(prev => prev.map(ld => {
+        if (ld.lesson.id !== lessonId) return ld;
+        const attendance = new Map(ld.attendance);
+        const grades = new Map(ld.grades);
+        if (isPresent !== undefined) attendance.set(studentId, isPresent);
+        if (grade) grades.set(studentId, grade);
+        else grades.delete(studentId);
+        return { ...ld, attendance, grades };
+      }));
+    };
+
     try {
-      // If grade is empty, delete it if it exists
       if (parsed.kind === 'empty') {
         if (existingGrade) {
-          await lessonService.deleteGrade(existingGrade.id);
-
-          // Update local state
-          const newGrades = new Map(lessonData.grades);
-          newGrades.delete(studentId);
-          const newLessonsData = [...lessonsData];
-          newLessonsData[lessonDataIndex] = {
-            ...lessonData,
-            grades: newGrades
-          };
-          setLessonsData(newLessonsData);
-          toast.success('Баға жойылдыа');
+          await lessonService.removeGrade(lessonId, studentId);
+          updateLesson(undefined, undefined);
+          toast.success('Баға жойылды');
         }
       } else if (parsed.kind === 'absent') {
-        // Mark as absent and remove grade
-        await lessonService.markAttendance(lessonId, studentId, false);
-
-        // Delete grade if exists
-        if (existingGrade) {
-          await lessonService.deleteGrade(existingGrade.id);
-        }
-
-        // Update local state
-        const newAttendance = new Map(lessonData.attendance);
-        newAttendance.set(studentId, false);
-        const newGrades = new Map(lessonData.grades);
-        newGrades.delete(studentId);
-        const newLessonsData = [...lessonsData];
-        newLessonsData[lessonDataIndex] = {
-          ...lessonData,
-          attendance: newAttendance,
-          grades: newGrades
-        };
-        setLessonsData(newLessonsData);
-        toast.success('Оқушы отмечен отсутствующим');
-      } else {
-        if (parsed.kind === 'invalid') {
-          toast.error('Баға должна быть от 1 до 10');
-          setEditingCell(null);
-          setEditValue('');
-          return;
-        }
-        const { grade } = parsed;
-
-        // Mark as present when adding grade
-        await lessonService.markAttendance(lessonId, studentId, true);
-
-        if (existingGrade) {
-          // Update existing grade
-          await lessonService.updateGrade(existingGrade.id, { grade });
-
-          // Update local state
-          const newAttendance = new Map(lessonData.attendance);
-          newAttendance.set(studentId, true);
-          const newGrades = new Map(lessonData.grades);
-          newGrades.set(studentId, { ...existingGrade, grade });
-          const newLessonsData = [...lessonsData];
-          newLessonsData[lessonDataIndex] = {
-            ...lessonData,
-            attendance: newAttendance,
-            grades: newGrades
-          };
-          setLessonsData(newLessonsData);
-          toast.success('Баға жаңардыа');
-        } else {
-          // Add new grade
-          const gradeId = await lessonService.addGrade(lessonId, studentId, grade);
-
-          // Update local state
-          const newGrade: Grade = {
-            id: gradeId,
-            lessonId,
-            studentId,
-            grade
-          };
-          const newAttendance = new Map(lessonData.attendance);
-          newAttendance.set(studentId, true);
-          const newGrades = new Map(lessonData.grades);
-          newGrades.set(studentId, newGrade);
-          const newLessonsData = [...lessonsData];
-          newLessonsData[lessonDataIndex] = {
-            ...lessonData,
-            attendance: newAttendance,
-            grades: newGrades
-          };
-          setLessonsData(newLessonsData);
-          toast.success('Баға қосылдыа');
-        }
+        await lessonService.markAbsent(lesson, studentId);
+        updateLesson(false, undefined);
+        toast.success('Оқушы жоқ деп белгіленді');
+      } else if (parsed.kind === 'invalid') {
+        toast.error('Баға 1 мен 10-ның арасында болу керек');
+      } else if (existingGrade?.grade !== parsed.grade || lessonData.attendance.get(studentId) === false) {
+        const saved = await lessonService.saveGrade(lesson, studentId, parsed.grade);
+        updateLesson(true, saved);
+        toast.success('Баға сақталды');
       }
     } catch (error) {
       console.error('Error saving grade:', error);
-      toast.error('Қате сохранения оценки');
+      toast.error('Сақтау кезінде қате кетті');
     }
 
-    setEditingCell(null);
-    setEditValue('');
+    finishEditing();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent, studentId: string, lessonId: string) => {

@@ -12,11 +12,10 @@ import {
   orderBy,
   Timestamp,
   QueryConstraint,
-  documentId,
-  runTransaction,
-  increment
+  writeBatch,
+  type DocumentReference,
 } from 'firebase/firestore';
-import { db } from '../config/firebase';
+import { auth, db } from '../config/firebase';
 
 // Collection names
 export const COLLECTIONS = {
@@ -29,7 +28,25 @@ export const COLLECTIONS = {
   GRADES: 'grades',
   CLASSROOMS: 'classrooms',
   SEATING_ARRANGEMENTS: 'seatingArrangements',
+  CONFLICTS: 'conflicts',
 } as const;
+
+/**
+ * UID of the signed-in teacher. Every document carries it as `teacherId`, and the
+ * security rules only allow queries that filter on it, so all list queries add
+ * `where('teacherId', '==', currentUid())`.
+ */
+export const currentUid = (): string => {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Not signed in');
+  return uid;
+};
+
+/** Query constraint every list query must include (see firestore.rules). */
+export const ownedByMe = (): QueryConstraint => where('teacherId', '==', currentUid());
+
+export const stripUndefined = <T extends object>(data: T): Partial<T> =>
+  Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)) as Partial<T>;
 
 // Get collection reference
 export const getCollectionRef = (collectionName: string) => {
@@ -42,44 +59,25 @@ export const getDocRef = (collectionName: string, docId: string) => {
 };
 
 // Create document
-export const createDocument = async <T>(
+export const createDocument = async <T extends object>(
   collectionName: string,
   data: Omit<T, 'id'>
 ): Promise<string> => {
-  const collectionRef = getCollectionRef(collectionName);
-
-  // Remove undefined values from data
-  const cleanData = Object.entries(data).reduce((acc, [key, value]) => {
-    if (value !== undefined) {
-      acc[key] = value;
-    }
-    return acc;
-  }, {} as Record<string, any>);
-
-  const docRef = await addDoc(collectionRef, {
-    ...cleanData,
+  const docRef = await addDoc(getCollectionRef(collectionName), {
+    ...stripUndefined(data),
     createdAt: Timestamp.now(),
   });
   return docRef.id;
 };
 
 // Create or overwrite document with a specific ID (no read needed)
-export const setDocumentWithId = async <T>(
+export const setDocumentWithId = async <T extends object>(
   collectionName: string,
   docId: string,
   data: Omit<T, 'id'>
 ): Promise<string> => {
-  const docRef = doc(db, collectionName, docId);
-
-  const cleanData = Object.entries(data).reduce((acc, [key, value]) => {
-    if (value !== undefined) {
-      acc[key] = value;
-    }
-    return acc;
-  }, {} as Record<string, any>);
-
-  await setDoc(docRef, {
-    ...cleanData,
+  await setDoc(doc(db, collectionName, docId), {
+    ...stripUndefined(data),
     createdAt: Timestamp.now(),
   });
   return docId;
@@ -90,14 +88,8 @@ export const getDocument = async <T>(
   collectionName: string,
   docId: string
 ): Promise<T | null> => {
-  const docRef = getDocRef(collectionName, docId);
-  const docSnap = await getDoc(docRef);
-
-  if (docSnap.exists()) {
-    return { id: docSnap.id, ...docSnap.data() } as T;
-  }
-
-  return null;
+  const docSnap = await getDoc(getDocRef(collectionName, docId));
+  return docSnap.exists() ? ({ id: docSnap.id, ...docSnap.data() } as T) : null;
 };
 
 // Get documents with query
@@ -105,66 +97,27 @@ export const getDocuments = async <T>(
   collectionName: string,
   ...queryConstraints: QueryConstraint[]
 ): Promise<T[]> => {
-  const collectionRef = getCollectionRef(collectionName);
-  const q = query(collectionRef, ...queryConstraints);
-  const querySnapshot = await getDocs(q);
-
-  return querySnapshot.docs.map(doc => ({
-    id: doc.id,
-    ...doc.data()
-  })) as T[];
+  const querySnapshot = await getDocs(query(getCollectionRef(collectionName), ...queryConstraints));
+  return querySnapshot.docs.map(d => ({ id: d.id, ...d.data() })) as T[];
 };
 
-// Get multiple documents by IDs (batch retrieval)
-export const getDocumentsByIds = async <T>(
+/** References of the signed-in teacher's documents in a collection matching the filters. */
+export const getOwnedRefs = async (
   collectionName: string,
-  ids: string[]
-): Promise<T[]> => {
-  if (ids.length === 0) return [];
-
-  // Firestore 'in' queries are limited to 10 items at a time
-  // Split into batches of 10
-  const batches: string[][] = [];
-  for (let i = 0; i < ids.length; i += 10) {
-    batches.push(ids.slice(i, i + 10));
-  }
-
-  const results = await Promise.all(
-    batches.map(batch => {
-      const collectionRef = getCollectionRef(collectionName);
-      const q = query(collectionRef, where(documentId(), 'in', batch));
-      return getDocs(q);
-    })
-  );
-
-  const documents: T[] = [];
-  results.forEach(querySnapshot => {
-    querySnapshot.docs.forEach(doc => {
-      documents.push({ id: doc.id, ...doc.data() } as T);
-    });
-  });
-
-  return documents;
+  ...queryConstraints: QueryConstraint[]
+): Promise<DocumentReference[]> => {
+  const snapshot = await getDocs(query(getCollectionRef(collectionName), ownedByMe(), ...queryConstraints));
+  return snapshot.docs.map(d => d.ref);
 };
 
 // Update document
-export const updateDocument = async <T>(
+export const updateDocument = async <T extends object>(
   collectionName: string,
   docId: string,
   data: Partial<Omit<T, 'id'>>
 ): Promise<void> => {
-  const docRef = getDocRef(collectionName, docId);
-
-  // Remove undefined values from data
-  const cleanData = Object.entries(data).reduce((acc, [key, value]) => {
-    if (value !== undefined) {
-      acc[key] = value;
-    }
-    return acc;
-  }, {} as Record<string, any>);
-
-  await updateDoc(docRef, {
-    ...cleanData,
+  await updateDoc(getDocRef(collectionName, docId), {
+    ...stripUndefined(data),
     updatedAt: Timestamp.now(),
   });
 };
@@ -174,16 +127,24 @@ export const deleteDocument = async (
   collectionName: string,
   docId: string
 ): Promise<void> => {
-  const docRef = getDocRef(collectionName, docId);
-  await deleteDoc(docRef);
+  await deleteDoc(getDocRef(collectionName, docId));
 };
 
-// Run Firestore transaction
-export const runFirestoreTransaction = async <T>(
-  updateFunction: (transaction: any) => Promise<T>
-): Promise<T> => {
-  return await runTransaction(db, updateFunction);
+/** Firestore allows 500 writes per batch; stay below it. */
+const BATCH_LIMIT = 450;
+
+/**
+ * Deletes documents in order, in batches. Put parents last: if a batch fails
+ * midway, the parent still exists and the cascade can simply be retried.
+ */
+export const deleteRefsInOrder = async (refs: DocumentReference[]): Promise<void> => {
+  const unique = [...new Map(refs.map(r => [r.path, r])).values()];
+  for (let i = 0; i < unique.length; i += BATCH_LIMIT) {
+    const batch = writeBatch(db);
+    unique.slice(i, i + BATCH_LIMIT).forEach(ref => batch.delete(ref));
+    await batch.commit();
+  }
 };
 
 // Query helpers
-export { where, orderBy, Timestamp, runTransaction, increment };
+export { where, orderBy, Timestamp };

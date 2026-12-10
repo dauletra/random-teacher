@@ -96,5 +96,7 @@ coverage/
 
 # Project specific
 # Добавьте сюда специфичные для проекта файлы
+# Migration backups contain students' personal data: never commit them
+backups/
 
 .claude

@@ -7,7 +7,6 @@ import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { Layout } from './components/layout/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { ClassesPage } from './pages/ClassesPage';
 import { ClassSettingsPage } from './pages/ClassSettingsPage';
 import { JournalPage } from './pages/JournalPage';
 
@@ -56,16 +55,6 @@ function App() {
               <ProtectedRoute>
                 <Layout>
                   <DashboardPage />
-                </Layout>
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/classes"
-            element={
-              <ProtectedRoute>
-                <Layout>
-                  <ClassesPage />
                 </Layout>
               </ProtectedRoute>
             }

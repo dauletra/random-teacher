@@ -16,7 +16,7 @@ export const ClassSettingsPage = () => {
   const [searchParams] = useSearchParams();
   const { classes } = useClasses();
   const { classData, loading: classLoading } = useClass(classId || '');
-  const { journals, loading: journalsLoading, createJournal } = useJournals(classId || '');
+  const { journals, loading: journalsLoading, createJournal, deleteJournal } = useJournals(classId || '');
   const { students, loading: studentsLoading } = useStudents(classId || '');
   const [selectedJournalId, setSelectedJournalId] = useState<string | null>(null);
   const [journalStudents, setJournalStudents] = useState<string[]>([]);
@@ -74,11 +74,8 @@ export const ClassSettingsPage = () => {
     }
 
     try {
-      const studentId = await studentService.create(classId, firstName, lastName);
-
-      if (defaultJournal) {
-        await journalService.addStudent(defaultJournal.id, studentId);
-      }
+      // Student and default-journal membership are written in one batch
+      await studentService.create(classId, firstName, lastName, defaultJournal?.id);
 
       setNewStudentName('');
       toast.success('Оқушы қосылды');
@@ -127,12 +124,12 @@ export const ClassSettingsPage = () => {
       return;
     }
 
-    if (!window.confirm('Журнал жойылады. Оқушылар сыныпта қалады, бірақ бұл журналдың бағаларын енді көру мүмкін болмайды. Жалғастырасыз ба?')) {
+    if (!window.confirm('Журналды өшіргіңіз келе ме? Оның барлық сабақтары, бағалары мен қатысуы өшіріледі. Оқушылар сыныпта қалады. Бұл әрекетті қайтару мүмкін емес.')) {
       return;
     }
 
     try {
-      await journalService.delete(journalId);
+      await deleteJournal(journalId);
       toast.success('Журнал жойылды');
       if (selectedJournalId === journalId) {
         setSelectedJournalId(defaultJournal?.id || null);
@@ -182,12 +179,13 @@ export const ClassSettingsPage = () => {
   };
 
   const handleDeleteStudent = async (studentId: string) => {
-    if (!window.confirm('Оқушыны сыныптан өшіргіңіз келе ме? Ол барлық журналдан өшіріледі, оның бағалары енді көрінбейді.')) {
+    if (!classId) return;
+    if (!window.confirm('Оқушыны сыныптан өшіргіңіз келе ме? Оның барлық журналдағы бағалары мен қатысуы да өшіріледі. Бұл әрекетті қайтару мүмкін емес.')) {
       return;
     }
 
     try {
-      await studentService.delete(studentId);
+      await studentService.delete(studentId, classId);
       toast.success('Оқушы жойылды');
     } catch (error) {
       console.error('Error deleting student:', error);
@@ -198,7 +196,7 @@ export const ClassSettingsPage = () => {
   const handleDeleteClass = async () => {
     if (!classId) return;
 
-    if (!window.confirm('Сыныпты жойғыңыз келе ме? Сыныптың журналдары, оқушылары мен бағалары енді қолжетімсіз болады. Бұл әрекетті қайтару мүмкін емес.')) {
+    if (!window.confirm('Сыныпты өшіргіңіз келе ме? Сыныптың барлық журналдары, оқушылары, бағалары мен қатысуы өшіріледі. Бұл әрекетті қайтару мүмкін емес.')) {
       return;
     }
 

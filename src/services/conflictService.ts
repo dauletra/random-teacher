@@ -1,83 +1,79 @@
 import { db } from '../config/firebase';
 import {
+  arrayRemove,
+  arrayUnion,
   doc,
   getDoc,
+  onSnapshot,
   setDoc,
-  onSnapshot
+  updateDoc,
 } from 'firebase/firestore';
 import type { ClassConflicts, StudentConflict } from '../types/conflict.types';
+import { COLLECTIONS, currentUid } from '../utils/firestore';
 
-const COLLECTION = 'conflicts';
+const conflictsRef = (classId: string) => doc(db, COLLECTIONS.CONFLICTS, classId);
+
+/** Stores a pair in one canonical order so A–B and B–A are the same array element. */
+export const normalizePair = (a: string, b: string): StudentConflict =>
+  a < b ? { studentId1: a, studentId2: b } : { studentId1: b, studentId2: a };
 
 class ConflictService {
   async getByClassId(classId: string): Promise<StudentConflict[]> {
-    const docRef = doc(db, COLLECTION, classId);
-    const docSnap = await getDoc(docRef);
-
-    if (docSnap.exists()) {
-      const data = docSnap.data() as ClassConflicts;
-      return data.conflicts || [];
-    }
-
-    return [];
+    const docSnap = await getDoc(conflictsRef(classId));
+    return docSnap.exists() ? (docSnap.data() as ClassConflicts).conflicts || [] : [];
   }
 
   async addConflict(classId: string, studentId1: string, studentId2: string): Promise<void> {
-    const conflicts = await this.getByClassId(classId);
-
-    // Проверка на дубликаты (A-B и B-A считаются одинаковыми)
-    const isDuplicate = conflicts.some(c =>
-      (c.studentId1 === studentId1 && c.studentId2 === studentId2) ||
-      (c.studentId1 === studentId2 && c.studentId2 === studentId1)
-    );
-
-    if (isDuplicate) {
-      throw new Error('Этот конфликт уже существует');
-    }
-
-    // Проверка, что это разные ученики
     if (studentId1 === studentId2) {
-      throw new Error('Нельзя добавить конфликт ученика с самим собой');
+      throw new Error('Оқушыны өзімен жұптауға болмайды');
     }
 
-    const newConflict: StudentConflict = { studentId1, studentId2 };
-    const updatedConflicts = [...conflicts, newConflict];
+    const conflicts = await this.getByClassId(classId);
+    if (this.hasConflict(conflicts, studentId1, studentId2)) {
+      throw new Error('Бұл жұп тізімде бар');
+    }
 
-    const docRef = doc(db, COLLECTION, classId);
-    await setDoc(docRef, {
-      id: classId,
-      classId,
-      conflicts: updatedConflicts
-    });
+    // arrayUnion avoids read-modify-write races between tabs/devices
+    await setDoc(
+      conflictsRef(classId),
+      {
+        teacherId: currentUid(),
+        classId,
+        conflicts: arrayUnion(normalizePair(studentId1, studentId2)),
+      },
+      { merge: true }
+    );
   }
 
   async removeConflict(classId: string, studentId1: string, studentId2: string): Promise<void> {
-    const conflicts = await this.getByClassId(classId);
-
-    const updatedConflicts = conflicts.filter(c =>
-      !((c.studentId1 === studentId1 && c.studentId2 === studentId2) ||
-        (c.studentId1 === studentId2 && c.studentId2 === studentId1))
-    );
-
-    const docRef = doc(db, COLLECTION, classId);
-    await setDoc(docRef, {
-      id: classId,
-      classId,
-      conflicts: updatedConflicts
+    // Remove both orders: pairs saved before normalization may be stored either way
+    await updateDoc(conflictsRef(classId), {
+      conflicts: arrayRemove(
+        { studentId1, studentId2 },
+        { studentId1: studentId2, studentId2: studentId1 }
+      ),
     });
   }
 
-  subscribe(classId: string, callback: (conflicts: StudentConflict[]) => void): () => void {
-    const docRef = doc(db, COLLECTION, classId);
+  /** Drops every pair that involves the student (used when the student is deleted). */
+  async removeStudent(classId: string, studentId: string): Promise<void> {
+    const conflicts = await this.getByClassId(classId);
+    const involved = conflicts.filter(c => c.studentId1 === studentId || c.studentId2 === studentId);
+    if (involved.length === 0) return;
+    await updateDoc(conflictsRef(classId), { conflicts: arrayRemove(...involved) });
+  }
 
-    return onSnapshot(docRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const data = docSnap.data() as ClassConflicts;
-        callback(data.conflicts || []);
-      } else {
+  subscribe(classId: string, callback: (conflicts: StudentConflict[]) => void): () => void {
+    return onSnapshot(
+      conflictsRef(classId),
+      (docSnap) => {
+        callback(docSnap.exists() ? (docSnap.data() as ClassConflicts).conflicts || [] : []);
+      },
+      (error) => {
+        console.error('Error subscribing to conflicts:', error);
         callback([]);
       }
-    });
+    );
   }
 
   hasConflict(conflicts: StudentConflict[], studentId1: string, studentId2: string): boolean {

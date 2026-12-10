@@ -3,8 +3,10 @@ export interface StudentConflict {
   studentId2: string;
 }
 
+/** Document ID: classId */
 export interface ClassConflicts {
   id: string;
+  teacherId: string;
   classId: string;
   conflicts: StudentConflict[];
 }
