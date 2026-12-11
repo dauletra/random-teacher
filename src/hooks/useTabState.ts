@@ -7,7 +7,7 @@ import { createStorageKey } from '@/utils/sessionStorage';
  *
  * @param journalId - ID журнала
  * @param lessonId - ID урока
- * @param tabName - название вкладки ('randomizer', 'seating', 'groups')
+ * @param tabName - название вкладки ('seating', 'groups'); рандомайзер хранится в Firestore
  * @param defaultValue - значение по умолчанию
  * @param debounceMs - задержка перед сохранением (опционально)
  * @returns [state, setState] - кортеж состояния и функции для его изменения
@@ -22,17 +22,6 @@ export const useTabState = <T>(
   const key = createStorageKey(journalId, lessonId, tabName);
   return useSessionState(key, defaultValue, debounceMs);
 };
-
-/**
- * Типы для состояния вкладки Randomizer
- */
-export interface RandomizerTabState {
-  mode: 'one' | 'two';
-  removeAfterPick: boolean;
-  excludedStudents: string[]; // Массив ID исключенных студентов
-  pickedStudents: string[];   // Массив ID уже выбранных студентов
-  selectedStudents: string[]; // Массив ID текущих выбранных студентов
-}
 
 /**
  * UI choices of the Seating tab (the seating plan itself is stored in Firestore)

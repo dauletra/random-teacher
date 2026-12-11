@@ -57,6 +57,9 @@ const seed: Record<string, Record<string, unknown>> = {
   'classrooms/r2': { teacherId: 'bob', name: '202', columns: 3, desksPerColumn: [4, 4, 4] },
   'seatingArrangements/j1_r1': { teacherId: 'alice', journalId: 'j1', classroomId: 'r1', desks: [] },
   'seatingArrangements/j2_r2': { teacherId: 'bob', journalId: 'j2', classroomId: 'r2', desks: [] },
+  [`randomizerStates/${L2}`]: { teacherId: 'bob', journalId: 'j2', lessonId: L2, mode: 'one', removeAfterPick: true, pickCount: 0 },
+  [`randomizerPlans/${L2}`]: { teacherId: 'bob', journalId: 'j2', lessonId: L2, picks: [], hidden: [] },
+  'boards/bob': { teacherId: 'bob', deviceId: 'd2', journalId: 'j2', lessonId: L2 },
 };
 
 const alice = (): Firestore => env.authenticatedContext('alice').firestore() as unknown as Firestore;
@@ -276,6 +279,8 @@ describe('cascade deletes', () => {
     const batch = writeBatch(db);
     batch.delete(doc(db, `attendance/${L1}_s1`));
     batch.delete(doc(db, `grades/${L1}_s1`));
+    batch.delete(doc(db, `randomizerStates/${L1}`));
+    batch.delete(doc(db, `randomizerPlans/${L1}`));
     batch.delete(doc(db, `lessons/${L1}`));
     batch.delete(doc(db, `lessons/${L1_NEW}`));
     await assertSucceeds(batch.commit());
@@ -283,7 +288,7 @@ describe('cascade deletes', () => {
 
   it('collects children by journal and by student with the teacher filter', async () => {
     const db = alice();
-    for (const coll of ['attendance', 'grades', 'lessons', 'journalStudents', 'seatingArrangements']) {
+    for (const coll of ['attendance', 'grades', 'lessons', 'journalStudents', 'seatingArrangements', 'randomizerStates', 'randomizerPlans']) {
       await assertSucceeds(getDocs(query(collection(db, coll), mine, where('journalId', '==', 'j1'))));
     }
     for (const coll of ['attendance', 'grades', 'journalStudents']) {
@@ -364,5 +369,81 @@ describe('seating arrangements (seatingArrangementService)', () => {
     await assertFails(getDoc(doc(db, 'seatingArrangements/j2_r2')));
     await assertFails(setDoc(doc(db, 'seatingArrangements/j2_r2'), { teacherId: 'alice', journalId: 'j2', classroomId: 'r2', desks }));
     await assertFails(deleteDoc(doc(db, 'seatingArrangements/j2_r2')));
+  });
+});
+
+describe('randomizer state (board, randomizerService.saveState)', () => {
+  const state = (lessonId: string, journalId = 'j1') => ({
+    teacherId: 'alice',
+    journalId,
+    lessonId,
+    mode: 'one',
+    removeAfterPick: true,
+    excludedStudents: [],
+    pickedStudents: ['s1'],
+    selectedStudents: ['s1'],
+    pickCount: 3,
+  });
+
+  it('owner reads a missing state and saves, overwrites and deletes it', async () => {
+    const db = alice();
+    await assertSucceeds(getDoc(doc(db, `randomizerStates/${L1_NEW}`)));
+    await assertSucceeds(setDoc(doc(db, `randomizerStates/${L1_NEW}`), state(L1_NEW)));
+    await assertSucceeds(setDoc(doc(db, `randomizerStates/${L1_NEW}`), { ...state(L1_NEW), pickCount: 4, mode: 'two' }));
+    await assertSucceeds(deleteDoc(doc(db, `randomizerStates/${L1_NEW}`)));
+  });
+
+  it('rejects forged IDs, bad shapes and foreign states', async () => {
+    const db = alice();
+    await assertFails(setDoc(doc(db, 'randomizerStates/random'), state('random')));
+    await assertFails(setDoc(doc(db, `randomizerStates/${L1}`), state(L1_NEW)));
+    await assertFails(setDoc(doc(db, `randomizerStates/${L1}`), { ...state(L1), mode: 'three' }));
+    await assertFails(setDoc(doc(db, `randomizerStates/${L1}`), { ...state(L1), pickCount: -1 }));
+    await assertFails(setDoc(doc(db, `randomizerStates/${L1}`), { ...state(L1), selectedStudents: ['a', 'b', 'c'] }));
+    await assertFails(getDoc(doc(db, `randomizerStates/${L2}`)));
+    await assertFails(setDoc(doc(db, `randomizerStates/${L2}`), state(L2, 'j2')));
+    await assertFails(getDocs(query(collection(db, 'randomizerStates'), where('journalId', '==', 'j1'))));
+  });
+});
+
+describe('randomizer plan (phone, randomizerService plan writes)', () => {
+  const base = (lessonId: string, journalId = 'j1') => ({ teacherId: 'alice', journalId, lessonId });
+
+  it('owner schedules picks, hides students and requests a pick', async () => {
+    const db = alice();
+    const ref = doc(db, `randomizerPlans/${L1_NEW}`);
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(setDoc(ref, { ...base(L1_NEW), picks: [{ studentId: 's1', atPick: 2 }] }, { merge: true }));
+    await assertSucceeds(setDoc(ref, { ...base(L1_NEW), hidden: arrayUnion('s1') }, { merge: true }));
+    await assertSucceeds(setDoc(ref, { ...base(L1_NEW), pickRequest: 'abc123' }, { merge: true }));
+    await assertSucceeds(deleteDoc(ref));
+  });
+
+  it('rejects forged IDs, bad shapes and foreign plans', async () => {
+    const db = alice();
+    await assertFails(setDoc(doc(db, 'randomizerPlans/random'), base('random')));
+    await assertFails(setDoc(doc(db, `randomizerPlans/${L1}`), { ...base(L1), picks: 'x' }));
+    await assertFails(setDoc(doc(db, `randomizerPlans/${L1}`), { ...base(L1), pickRequest: '' }));
+    await assertFails(getDoc(doc(db, `randomizerPlans/${L2}`)));
+    await assertFails(setDoc(doc(db, `randomizerPlans/${L2}`), { ...base(L2, 'j2'), pickRequest: 'x' }, { merge: true }));
+  });
+});
+
+describe('boards (useBoardPresence, phone remote)', () => {
+  const board = { teacherId: 'alice', deviceId: 'd1', journalId: 'j1', lessonId: L1, tab: 'randomizer', seenAt: Timestamp.now() };
+
+  it('owner announces, follows and leaves the board', async () => {
+    const db = alice();
+    await assertSucceeds(getDoc(doc(db, 'boards/alice')));
+    await assertSucceeds(setDoc(doc(db, 'boards/alice'), board));
+    await assertSucceeds(setDoc(doc(db, 'boards/alice'), { ...board, journalId: null, lessonId: null }));
+  });
+
+  it('only under the own uid', async () => {
+    const db = alice();
+    await assertFails(setDoc(doc(db, 'boards/bob'), board));
+    await assertFails(setDoc(doc(db, 'boards/other'), board));
+    await assertFails(getDoc(doc(db, 'boards/bob')));
+    await assertFails(setDoc(doc(db, 'boards/alice'), { ...board, deviceId: '' }));
   });
 });

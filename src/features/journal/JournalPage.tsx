@@ -21,6 +21,7 @@ import { StudentBottomSheet } from './StudentBottomSheet';
 import { JournalSidebar } from './JournalSidebar';
 import { LessonNavigator } from './LessonNavigator';
 import { useGradeEditing } from './useGradeEditing';
+import { useBoardPresence } from './useBoardPresence';
 
 const T = t.journal;
 
@@ -57,6 +58,9 @@ export const JournalPage = () => {
   const editing = useGradeEditing(currentLesson, students, attendance, grades);
   const [activeTab, setActiveTab] = useState<TabKey>('randomizer');
   const [showBottomSheet, setShowBottomSheet] = useState(false);
+
+  // On a large screen this page is the board the teacher's phone controls
+  const { isBoard } = useBoardPresence(journal ? (journalId ?? null) : null, currentLesson?.id ?? null, activeTab);
 
   const handleDeleteLesson = async () => {
     if (!currentLesson || !today) return;
@@ -175,6 +179,8 @@ export const JournalPage = () => {
                     lessonId={currentLesson.id}
                     students={students}
                     attendance={attendance}
+                    isBoard={isBoard}
+                    onRemotePick={() => setActiveTab('randomizer')}
                   />
                 </TabPanel>
                 <TabPanel id="journal" tabKey="seating" active={activeTab === 'seating'}>

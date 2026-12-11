@@ -12,6 +12,7 @@ const LoginPage = lazy(() => import('@/features/auth/LoginPage').then(m => ({ de
 const DashboardPage = lazy(() => import('@/features/dashboard/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const ClassSettingsPage = lazy(() => import('@/features/class-settings/ClassSettingsPage').then(m => ({ default: m.ClassSettingsPage })));
 const JournalPage = lazy(() => import('@/features/journal/JournalPage').then(m => ({ default: m.JournalPage })));
+const RemotePage = lazy(() => import('@/features/remote/RemotePage').then(m => ({ default: m.RemotePage })));
 
 const PageLoader = () => (
   <Spinner className="min-h-screen" />
@@ -88,6 +89,16 @@ function App() {
               <ProtectedRoute>
                 <Layout fullWidth headerVariant="hidden-mobile">
                   <JournalPage />
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/remote"
+            element={
+              <ProtectedRoute>
+                <Layout headerVariant="back" mobileTitle={t.remote.title}>
+                  <RemotePage />
                 </Layout>
               </ProtectedRoute>
             }

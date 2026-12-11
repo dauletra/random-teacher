@@ -28,6 +28,9 @@ export const COLLECTIONS = {
   CLASSROOMS: 'classrooms',
   SEATING_ARRANGEMENTS: 'seatingArrangements',
   CONFLICTS: 'conflicts',
+  RANDOMIZER_STATES: 'randomizerStates',
+  RANDOMIZER_PLANS: 'randomizerPlans',
+  BOARDS: 'boards',
 } as const;
 
 /**

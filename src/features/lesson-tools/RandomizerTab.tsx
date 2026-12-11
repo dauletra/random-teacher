@@ -1,13 +1,18 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useEffectEvent, useRef } from 'react';
 import toast from 'react-hot-toast';
 import type { Student } from '@/types/student.types';
-import { useTabState, type RandomizerTabState } from '@/hooks/useTabState';
+import type { RandomizerPlan } from '@/types/remote.types';
 import { usePresentStudents } from '@/hooks/usePresentStudents';
+import { useLiveDoc } from '@/hooks/useLive';
 import { sleep } from '@/utils/async';
+import { COLLECTIONS } from '@/utils/firestore';
+import { DEFAULT_RANDOMIZER, availableIds, chooseWinner } from '@/utils/randomizerPick';
 import { t } from '@/i18n';
 import { reportError } from '@/services/monitoring';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Spinner } from '@/components/ui/Spinner';
+import { useRandomizerState } from './useRandomizerState';
 
 const T = t.randomizer;
 
@@ -20,22 +25,26 @@ interface RandomizerTabProps {
   lessonId: string;
   students: Student[];
   attendance: Map<string, boolean>;
+  /** This browser tab is the teacher's board: it answers pick requests from the phone. */
+  isBoard?: boolean;
+  /** Called before a pick requested from the phone, to bring the randomizer to the front. */
+  onRemotePick?: () => void;
 }
 
-export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonId, students, attendance }) => {
-  // Сохраняемое состояние вкладки
-  const [savedState, setSavedState] = useTabState<RandomizerTabState>(
-    journalId,
-    lessonId,
-    'randomizer',
-    {
-      mode: 'one',
-      removeAfterPick: true,
-      excludedStudents: [],
-      pickedStudents: [],
-      selectedStudents: [],
-    }
-  );
+export const RandomizerTab: React.FC<RandomizerTabProps> = ({
+  journalId,
+  lessonId,
+  students,
+  attendance,
+  isBoard = false,
+  onRemotePick,
+}) => {
+  // Stored in Firestore so the teacher's phone sees it; null until loaded
+  const { state, update } = useRandomizerState(journalId, lessonId);
+  const savedState = state ?? DEFAULT_RANDOMIZER;
+
+  // The teacher's hidden plan: used to choose the winner, never shown here
+  const plan = useLiveDoc<RandomizerPlan>(COLLECTIONS.RANDOMIZER_PLANS, lessonId);
 
   // Local UI state (not persisted)
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
@@ -59,119 +68,150 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
 
   const mode = savedState.mode;
   const setMode = (newMode: 'one' | 'two') => {
-    setSavedState(prev => ({ ...prev, mode: newMode }));
+    update(prev => ({ ...prev, mode: newMode }));
   };
 
   const removeAfterPick = savedState.removeAfterPick;
   // Turning "do not repeat" on also retires the students picked right now
   const setRemoveAfterPick = (value: boolean) => {
-    setSavedState(prev => ({
+    update(prev => ({
       ...prev,
       removeAfterPick: value,
-      pickedStudents: value
-        ? [...new Set([...prev.pickedStudents, ...prev.selectedStudents])]
-        : prev.pickedStudents,
+      pickedStudents: value ? [...new Set([...prev.pickedStudents, ...prev.selectedStudents])] : prev.pickedStudents,
     }));
   };
 
   const excludedStudents = useMemo(() => new Set(savedState.excludedStudents), [savedState.excludedStudents]);
-  const setExcludedStudents = (newSet: Set<string>) => {
-    setSavedState(prev => ({ ...prev, excludedStudents: Array.from(newSet) }));
-  };
-
   const pickedStudents = useMemo(() => new Set(savedState.pickedStudents), [savedState.pickedStudents]);
-  const setPickedStudents = (newSet: Set<string>) => {
-    setSavedState(prev => ({ ...prev, pickedStudents: Array.from(newSet) }));
-  };
 
   const selectedStudents = useMemo(() => {
     return savedState.selectedStudents.map(id => students.find(s => s.id === id)).filter(Boolean) as Student[];
   }, [savedState.selectedStudents, students]);
 
-  const setSelectedStudents = (newStudents: Student[]) => {
-    setSavedState(prev => ({ ...prev, selectedStudents: newStudents.map(s => s.id) }));
+  // Students the next pick can land on, as the class sees it
+  const availableStudents = useMemo(() => {
+    const ids = new Set(
+      availableIds(
+        presentStudents.map(s => s.id),
+        savedState,
+      ),
+    );
+    return presentStudents.filter(s => ids.has(s.id));
+  }, [presentStudents, savedState]);
+
+  // Who draw number `pickNumber` lands on: the plan decides, otherwise chance
+  const draw = (pool: Student[], pickNumber: number): Student | null => {
+    const id = chooseWinner(
+      pool.map(s => s.id),
+      plan.data,
+      pickNumber,
+    );
+    return pool.find(s => s.id === id) ?? null;
   };
 
-  // Students the next pick can land on
-  const availableStudents = useMemo(
-    () => presentStudents.filter(student =>
-      !excludedStudents.has(student.id) && (!removeAfterPick || !pickedStudents.has(student.id))
-    ),
-    [presentStudents, excludedStudents, pickedStudents, removeAfterPick],
-  );
-
   // Flicker through the pool, then hold on the winner for a moment
-  const spin = async (pool: Student[], iterations: number): Promise<Student> => {
+  const spin = async (pool: Student[], winner: Student, iterations: number) => {
     for (let i = 0; i < iterations; i++) {
       setHighlightedId(pool[Math.floor(Math.random() * pool.length)].id);
       await step(SPIN_STEP_MS);
     }
-    const winner = pool[Math.floor(Math.random() * pool.length)];
     setHighlightedId(winner.id);
     await step(WINNER_PAUSE_MS);
-    return winner;
   };
 
-  const finishPick = (picked: Student[]) => {
-    setSelectedStudents(picked);
+  const finishPick = (picked: Student[], pickCount: number) => {
+    const ids = picked.map(s => s.id);
+    update(prev => ({
+      ...prev,
+      selectedStudents: ids,
+      pickedStudents: prev.removeAfterPick ? [...new Set([...prev.pickedStudents, ...ids])] : prev.pickedStudents,
+      pickCount,
+    }));
     setHighlightedId(null);
     setIsAnimating(false);
-    if (removeAfterPick) {
-      setPickedStudents(new Set([...pickedStudents, ...picked.map(s => s.id)]));
+  };
+
+  const runAnimation = async (pool: Student[], winners: Student[], firstPick: number) => {
+    if (winners.length === 1) {
+      await spin(pool, winners[0], 20);
+      finishPick(winners, firstPick);
+      return;
     }
-  };
-
-  const runSingleAnimation = async (pool: Student[]) => {
-    const selected = await spin(pool, 20);
-    finishPick([selected]);
-  };
-
-  const runDoubleAnimation = async (pool: Student[]) => {
-    const first = await spin(pool, 15);
-    setSelectedStudents([first]);
+    const [first, second] = winners;
+    await spin(pool, first, 15);
+    update(prev => ({ ...prev, selectedStudents: [first.id] }));
     setHighlightedId(null);
     await step(500);
-    const second = await spin(pool.filter(s => s.id !== first.id), 15);
-    finishPick([first, second]);
+    await spin(
+      pool.filter(s => s.id !== first.id),
+      second,
+      15,
+    );
+    finishPick(winners, firstPick + 1);
   };
 
   const handleRandomPick = () => {
     const available = availableStudents;
+    const firstPick = savedState.pickCount + 1;
 
-    if (available.length === 0) {
+    // Winners are chosen up front; the animation only shows the way there
+    const first = draw(available, firstPick);
+    if (!first) {
       toast.error(T.noneLeft);
       return;
     }
-
-    if (mode === 'two' && available.length < 2) {
+    const second =
+      mode === 'two'
+        ? draw(
+            available.filter(s => s.id !== first.id),
+            firstPick + 1,
+          )
+        : null;
+    if (mode === 'two' && !second) {
       toast.error(T.notEnoughForTwo);
       return;
     }
 
     setIsAnimating(true);
-    setSelectedStudents([]);
+    update(prev => ({ ...prev, selectedStudents: [] }));
 
-    const run = mode === 'one' ? runSingleAnimation(available) : runDoubleAnimation(available);
-    run.catch(error => {
+    runAnimation(available, second ? [first, second] : [first], firstPick).catch(error => {
       if (error !== ANIMATION_CANCELLED) reportError(error, 'Randomizer animation failed');
     });
   };
 
+  // A pick requested from the phone. Requests already there when the board
+  // opened are old and ignored; only the board tab answers.
+  const seenRequest = useRef<{ value: string | undefined } | null>(null);
+  const pickRequest = plan.data?.pickRequest;
+  const planLoaded = plan.status !== 'loading';
+  const onPickRequest = useEffectEvent((request: string | undefined) => {
+    if (seenRequest.current === null) {
+      seenRequest.current = { value: request };
+      return;
+    }
+    if (request === seenRequest.current.value) return;
+    seenRequest.current = { value: request };
+    if (!request || !isBoard || isAnimating || !state) return;
+    onRemotePick?.();
+    handleRandomPick();
+  });
+  useEffect(() => {
+    if (planLoaded) onPickRequest(pickRequest);
+  }, [planLoaded, pickRequest]);
+
   const toggleExcluded = (studentId: string) => {
     if (isAnimating) return;
-
-    const newExcluded = new Set(excludedStudents);
-    if (newExcluded.has(studentId)) {
-      newExcluded.delete(studentId);
-    } else {
-      newExcluded.add(studentId);
-    }
-    setExcludedStudents(newExcluded);
+    update(prev => ({
+      ...prev,
+      excludedStudents: prev.excludedStudents.includes(studentId)
+        ? prev.excludedStudents.filter(id => id !== studentId)
+        : [...prev.excludedStudents, studentId],
+    }));
   };
 
   const handleReset = () => {
-    setPickedStudents(new Set());
-    setSelectedStudents([]);
+    update(prev => ({ ...prev, pickedStudents: [], selectedStudents: [] }));
   };
 
   const getStudentStatus = (studentId: string): 'available' | 'excluded' | 'picked' | 'selected' => {
@@ -180,6 +220,8 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
     if (removeAfterPick && pickedStudents.has(studentId)) return 'picked';
     return 'available';
   };
+
+  if (!state) return <Spinner className="py-12" />;
 
   if (presentStudents.length === 0) {
     return (
@@ -204,9 +246,10 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
             aria-pressed={mode === 'one'}
             className={`
               px-2 md:px-3 py-1.5 rounded-md text-xs md:text-sm font-medium transition-all
-              ${mode === 'one'
-                ? 'bg-indigo-100 text-indigo-700 border border-indigo-300'
-                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              ${
+                mode === 'one'
+                  ? 'bg-indigo-100 text-indigo-700 border border-indigo-300'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
               }
               ${isAnimating ? 'opacity-50 cursor-not-allowed' : ''}
             `}
@@ -219,9 +262,10 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
             aria-pressed={mode === 'two'}
             className={`
               px-2 md:px-3 py-1.5 rounded-md text-xs md:text-sm font-medium transition-all
-              ${mode === 'two'
-                ? 'bg-indigo-100 text-indigo-700 border border-indigo-300'
-                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              ${
+                mode === 'two'
+                  ? 'bg-indigo-100 text-indigo-700 border border-indigo-300'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
               }
               ${isAnimating ? 'opacity-50 cursor-not-allowed' : ''}
             `}
@@ -231,11 +275,14 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
         </div>
 
         {/* Remove After Pick Option */}
-        <label className="flex items-center gap-1.5 text-xs md:text-sm text-gray-700 cursor-pointer" title={T.removePickedTitle}>
+        <label
+          className="flex items-center gap-1.5 text-xs md:text-sm text-gray-700 cursor-pointer"
+          title={T.removePickedTitle}
+        >
           <input
             type="checkbox"
             checked={removeAfterPick}
-            onChange={(e) => setRemoveAfterPick(e.target.checked)}
+            onChange={e => setRemoveAfterPick(e.target.checked)}
             disabled={isAnimating}
             className="h-4 w-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
           />
@@ -249,7 +296,8 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
         <Button
           onClick={handleRandomPick}
           disabled={isAnimating || availableStudents.length === 0}
-          variant="primary" size="sm"
+          variant="primary"
+          size="sm"
         >
           <RefreshCw className="w-4 h-4" aria-hidden="true" />
           {isAnimating ? T.picking : T.pick}
@@ -259,7 +307,8 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
           onClick={handleReset}
           title={T.resetTitle}
           disabled={isAnimating || pickedStudents.size === 0}
-          variant="secondary" size="sm"
+          variant="secondary"
+          size="sm"
         >
           {T.reset}
         </Button>
@@ -274,7 +323,10 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
 
       {/* Result Display Area */}
       {selectedStudents.length > 0 && (
-        <div aria-live="polite" className="px-3 md:px-6 py-3 md:py-4 bg-gradient-to-r from-green-50 to-emerald-50 border-b border-green-200">
+        <div
+          aria-live="polite"
+          className="px-3 md:px-6 py-3 md:py-4 bg-gradient-to-r from-green-50 to-emerald-50 border-b border-green-200"
+        >
           <div className="flex items-center justify-center gap-4 md:gap-8">
             {selectedStudents.length === 1 ? (
               <div className="text-center">
@@ -318,15 +370,16 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
                 key={student.id}
                 className={`
                   relative p-3 md:p-4 rounded-lg border-2 transition-all duration-200
-                  ${isHighlighted
-                    ? 'border-indigo-500 bg-indigo-50 shadow-lg ring-4 ring-indigo-200 scale-105'
-                    : status === 'selected'
-                    ? 'border-green-500 bg-green-100 ring-4 ring-green-200 shadow-xl'
-                    : status === 'picked'
-                    ? 'border-gray-400 bg-gray-100'
-                    : status === 'excluded'
-                    ? 'border-gray-200 bg-gray-50 opacity-60'
-                    : 'border-gray-200 bg-white hover:border-indigo-300'
+                  ${
+                    isHighlighted
+                      ? 'border-indigo-500 bg-indigo-50 shadow-lg ring-4 ring-indigo-200 scale-105'
+                      : status === 'selected'
+                        ? 'border-green-500 bg-green-100 ring-4 ring-green-200 shadow-xl'
+                        : status === 'picked'
+                          ? 'border-gray-400 bg-gray-100'
+                          : status === 'excluded'
+                            ? 'border-gray-200 bg-gray-50 opacity-60'
+                            : 'border-gray-200 bg-white hover:border-indigo-300'
                   }
                 `}
               >
@@ -334,7 +387,7 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
                 <input
                   type="checkbox"
                   checked={!isExcluded}
-                  onChange={(e) => {
+                  onChange={e => {
                     e.stopPropagation();
                     toggleExcluded(student.id);
                   }}
@@ -345,9 +398,11 @@ export const RandomizerTab: React.FC<RandomizerTabProps> = ({ journalId, lessonI
 
                 {/* Student Name */}
                 <div className="text-center pt-3 md:pt-4">
-                  <p className={`font-bold text-sm md:text-lg whitespace-nowrap truncate ${
-                    status === 'excluded' ? 'text-gray-400' : 'text-gray-900'
-                  }`}>
+                  <p
+                    className={`font-bold text-sm md:text-lg whitespace-nowrap truncate ${
+                      status === 'excluded' ? 'text-gray-400' : 'text-gray-900'
+                    }`}
+                  >
                     {student.firstName} {student.lastName[0]}.
                   </p>
                 </div>
