@@ -193,6 +193,66 @@ service cloud.firestore {
       allow delete: if canDelete();
     }
 
+    // ---------- randomizer: one state and one plan per lesson, ID = lessonId ----------
+    // The board writes the state; the teacher's phone writes the plan.
+    function validLessonScoped(id, d) {
+      return d.journalId is string
+        && d.lessonId == id
+        && id.matches('^' + d.journalId + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function optionalIdList(d, field, maxSize) {
+      return !(field in d) || (d[field] is list && d[field].size() <= maxSize);
+    }
+
+    function validRandomizerState(id, d) {
+      return validLessonScoped(id, d)
+        && d.mode in ['one', 'two']
+        && d.removeAfterPick is bool
+        && d.pickCount is int && d.pickCount >= 0
+        && optionalIdList(d, 'excludedStudents', 200)
+        && optionalIdList(d, 'pickedStudents', 200)
+        && optionalIdList(d, 'selectedStudents', 2);
+    }
+
+    match /randomizerStates/{lessonId} {
+      allow get: if canGet();
+      allow list: if ownsExisting();
+      allow create: if canCreate(validRandomizerState(lessonId, request.resource.data));
+      allow update: if canUpdate(validRandomizerState(lessonId, request.resource.data), ['teacherId', 'journalId', 'lessonId']);
+      allow delete: if canDelete();
+    }
+
+    function validRandomizerPlan(id, d) {
+      return validLessonScoped(id, d)
+        && optionalIdList(d, 'picks', 20)
+        && optionalIdList(d, 'hidden', 200)
+        && (!('pickRequest' in d) || isShortString(d.pickRequest, 64));
+    }
+
+    match /randomizerPlans/{lessonId} {
+      allow get: if canGet();
+      allow list: if ownsExisting();
+      allow create: if canCreate(validRandomizerPlan(lessonId, request.resource.data));
+      allow update: if canUpdate(validRandomizerPlan(lessonId, request.resource.data), ['teacherId', 'journalId', 'lessonId']);
+      allow delete: if canDelete();
+    }
+
+    // ---------- boards: what the teacher's board shows now, ID = uid ----------
+    function validBoard(id, d) {
+      return id == request.auth.uid
+        && isShortString(d.deviceId, 64)
+        && (d.journalId == null || d.journalId is string)
+        && (d.lessonId == null || d.lessonId is string);
+    }
+
+    match /boards/{uid} {
+      allow get: if canGet();
+      allow create: if canCreate(validBoard(uid, request.resource.data));
+      allow update: if canUpdate(validBoard(uid, request.resource.data), ['teacherId']);
+      allow delete: if canDelete();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

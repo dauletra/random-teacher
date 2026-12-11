@@ -1,5 +1,5 @@
 import type { DocumentReference } from 'firebase/firestore';
-import { COLLECTIONS, getOwnedRefs, where } from '@/utils/firestore';
+import { COLLECTIONS, getDocRef, getOwnedRefs, where } from '@/utils/firestore';
 
 /**
  * Collects every document that hangs off a journal or a student, so deletes can
@@ -15,6 +15,8 @@ export const journalChildRefs = async (journalId: string): Promise<DocumentRefer
     getOwnedRefs(COLLECTIONS.LESSONS, byJournal),
     getOwnedRefs(COLLECTIONS.JOURNAL_STUDENTS, byJournal),
     getOwnedRefs(COLLECTIONS.SEATING_ARRANGEMENTS, byJournal),
+    getOwnedRefs(COLLECTIONS.RANDOMIZER_STATES, byJournal),
+    getOwnedRefs(COLLECTIONS.RANDOMIZER_PLANS, byJournal),
   ]);
   return groups.flat();
 };
@@ -39,5 +41,10 @@ export const lessonChildRefs = async (lessonId: string): Promise<DocumentReferen
     getOwnedRefs(COLLECTIONS.ATTENDANCE, byLesson),
     getOwnedRefs(COLLECTIONS.GRADES, byLesson),
   ]);
-  return groups.flat();
+  // The randomizer of the lesson uses the lesson's ID; deleting a missing one is a no-op
+  return [
+    ...groups.flat(),
+    getDocRef(COLLECTIONS.RANDOMIZER_STATES, lessonId),
+    getDocRef(COLLECTIONS.RANDOMIZER_PLANS, lessonId),
+  ];
 };

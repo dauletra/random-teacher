@@ -158,6 +158,13 @@ export const Header = ({ variant = 'default', mobileTitle }: HeaderProps) => {
                       {t.header.myClasses}
                     </Link>
 
+                    <Link
+                      to="/remote"
+                      className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 active:bg-gray-100"
+                    >
+                      {t.header.remote}
+                    </Link>
+
                     <div className="border-t border-gray-100">
                       <button
                         onClick={logout}
